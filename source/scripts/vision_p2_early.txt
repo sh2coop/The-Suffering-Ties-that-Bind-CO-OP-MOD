@@ -1,0 +1,5 @@
+# vision tests: Player 2 changes form first
+46.5 WHITE 0.3
+50.5 RT 0.3
+53.0 B 0.3
+55.0 RT 0.3

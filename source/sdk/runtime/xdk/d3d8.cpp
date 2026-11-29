@@ -1750,10 +1750,24 @@ const gpu::State& ForDrawFlat();
 // [local change, The Suffering: Ties That Bind] the draw's state, a letter moved for even spacing (LetterShift)
 const gpu::State& ForDraw() {
     const gpu::State& s = ForDrawFlat();
-    if (g_letter_dx == 0) return s;
+    if (g_letter_dx == 0 && !gpu::g_clip_half) return s;
     static gpu::State t;
     t = s;
     t.screen_dx += g_letter_dx;
+    if (int half = gpu::g_clip_half) {  // (gpu::g_clip_half: one view's share of a pass over the whole frame)
+        uint32_t w = 640, h = 480;
+        gpu::SurfaceSize(g_state.rt, w, h);
+        uint32_t x0 = uint32_t(half - 1) * (w / 2), x1 = x0 + w / 2;
+        if (!t.scissor_count) {
+            t.scissor_count = 1;
+            t.scissors[0] = x0, t.scissors[1] = 0, t.scissors[2] = x1, t.scissors[3] = h;
+        } else {
+            for (uint32_t i = 0; i < t.scissor_count && i < 8; i++) {
+                t.scissors[i * 4 + 0] = std::clamp(t.scissors[i * 4 + 0], x0, x1);
+                t.scissors[i * 4 + 2] = std::clamp(t.scissors[i * 4 + 2], x0, x1);
+            }
+        }
+    }
     return t;
 }
 const gpu::State& ForDrawFlat() {

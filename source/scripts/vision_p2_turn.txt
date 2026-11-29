@@ -1,0 +1,2 @@
+# vision tests: Player 2 turns his view while Player 1 changes form (the blur of the change)
+46.7 RSR 2.6

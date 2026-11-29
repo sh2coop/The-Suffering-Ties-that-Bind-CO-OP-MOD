@@ -136,6 +136,11 @@ struct Flat2D {
     bool cover = false;
 };
 inline Flat2D g_flat2d;
+// [local change, The Suffering: Ties That Bind] Two views side by side, and the title draws something over the
+// whole finished frame that belongs to one view only (the creature form's coloured picture, a pass over the frame
+// after both views are in it). While this is 1 or 2 (set by the title, game thread) every draw is clipped to the left
+// or the right half of its own target.
+inline int g_clip_half = 0;
 // [local change, The Suffering: Ties That Bind] Even letter spacing (xdk/d3d8.cpp LetterShift): the title raises
 // g_letter_string when it begins and ends a string and holds g_letter_now while it draws one of its letters.
 inline uint32_t g_letter_string = 0;

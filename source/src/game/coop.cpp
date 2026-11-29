@@ -25,7 +25,9 @@
 #include <cstring>
 #include <chrono>
 #include <map>
+#include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "core/input.h"
@@ -1412,6 +1414,7 @@ void TestSound(X86Context& ctx);
 void TestSounds(X86Context& ctx);
 void TestGoto(X86Context& ctx);
 void TestHold(X86Context& ctx);
+void VisionStep(X86Context& ctx);
 
 // The game's own extra view camera (a security monitor's, or the one an effect looks through) has to be the second
 // in the view's list: the engine looks for it there, by number, in two places (0x1C2246 takes its texture for the
@@ -2601,6 +2604,7 @@ void Frame(X86Context& ctx) {
     g_wanted = test_on || g_mode_setting == 1;
     Session(ctx, g_wanted);
     FillGuns(ctx);
+    VisionStep(ctx);
     // tests: S2_TEST_GOD=1: nothing hurts Player 1 (the game's own mark, +0x1E of anything with health), for long
     // scripted runs into a level
     static const bool god = std::getenv("S2_TEST_GOD") != nullptr;
@@ -2958,9 +2962,10 @@ void Frame(X86Context& ctx) {
     }
     if (g_frames % 60 == 0 && g_player && g_player_object && InLevel()) {  // (what else each player is, once a second)
         uint32_t view = kernel::R32(kViewPointer);
-        char two[96] = "";
-        if (g_second && mem::Spans(g_second, 0x490))
-            std::snprintf(two, sizeof two, "; Player 2 %08X %08X meter %.0f", kernel::R32(g_second + 0xB0), kernel::R32(g_second + 0xBC), ReadF(g_second + 0x48A));
+        char two[112] = "";
+        if (g_second && mem::Spans(g_second, 0x490))  // (his own morality number too: the look of his creature form goes by it)
+            std::snprintf(two, sizeof two, "; Player 2 %08X %08X meter %.0f morality %.0f", kernel::R32(g_second + 0xB0), kernel::R32(g_second + 0xBC), ReadF(g_second + 0x48A),
+                          ReadF(g_second + 0x482));
         // (and how far each view is zoomed: the view camera's distance at +0x280, at which the picture is 0.625 wide. The
         // owner, 2026-11-28: "after some cutscenes, player 1's camera gets zoomed in", and the record had no number for it.)
         uint32_t cameras = view ? kernel::R32(view + kViewCameras) : 0, second_view = ViewCamera2();
@@ -3545,7 +3550,8 @@ bool g_flash_inside = false;      // a screen flash is being drawn into a half b
 // properties 0x16B and on, times from 0x170 and 0x174). The game draws them all across the whole frame, so with
 // two players the one's hurt flash lay over the other's view as well.
 //   - Two views side by side: a Player's own flash goes into his half only (the runtime puts the whole-picture
-//     draw onto the half: gpu::g_flat2d.half with cover). The game's own stay across the whole frame.
+//     draw onto the half: gpu::g_flat2d.half with cover). The game's own stay across the whole frame, but for the
+//     pictures of the creature form, which go to the player who is the creature (RagePictureHalf).
 //   S2_COOP_FLASH_ALL=1: as the game has it (tests)
 namespace game_coop {
 // 1 or 2: the entry is that Player's own flash; 0: the game's
@@ -3557,6 +3563,7 @@ int FlashOwner(uint32_t manager, uint32_t index) {
     if (!owner) return 0;
     return owner == g_player_object ? 1 : owner == g_second_object ? 2 : 0;
 }
+int RagePictureHalf(uint32_t manager, uint32_t index);
 }  // namespace game_coop
 
 X86_EXTERN_FUNC(__imp__sub_001131F0);
@@ -3565,6 +3572,22 @@ X86_FUNC(sub_001131F0) {
     static const bool all = std::getenv("S2_COOP_FLASH_ALL") != nullptr;
     int whose = all || g_flash_inside || !g_second || !g_second_object || !ViewCamera2() || g_one_view ? 0 : FlashOwner(ctx.ecx, kernel::R32(ctx.esp + 4));
     if (!whose) {
+        // one of the creature's pictures (see "the creature form's picture"): for the player who is the creature
+        int rage = all || g_flash_inside ? -1 : RagePictureHalf(ctx.ecx, kernel::R32(ctx.esp + 4));
+        if (rage == 3) {
+            kernel::Return(ctx, 0, 1);
+            return;
+        }
+        if (rage == 1 || rage == 2) {
+            gpu::g_flat2d.half = rage;
+            gpu::g_flat2d.cover = true;
+            g_flash_inside = true;
+            __imp__sub_001131F0(ctx, base);
+            g_flash_inside = false;
+            gpu::g_flat2d.cover = false;
+            gpu::g_flat2d.half = 0;
+            return;
+        }
         __imp__sub_001131F0(ctx, base);
         return;
     }
@@ -3613,6 +3636,480 @@ X86_FUNC(sub_0022B560) {
         ctx.ecx = ecx;
     }
     game_coop::g_layer_inside = false;
+}
+
+// ---- the creature form's picture -------------------------------------------------------------------------------------
+// While a player is the creature the picture is coloured (red and dark for a Torque who has done evil), pictures
+// flash over it, and it is blurred while he changes. All of it is the level's doing, not the Player's:
+//   - A Player tells his listeners (the list at his object +0xDC; 0x1D7340: from, message, -) when his change begins
+//     and ends: "IntoRageStart" 0x460 and "IntoRageEnd" 0x461 on the way in and "OutofRageStart" 0x462 on the way
+//     out (the numbers are his properties 0x31 to 0x33; the Morph state's begin 0x464C0 and its end 0x45AC0 send
+//     them. Property 0x34, for the end of the way out, names no message in the game's Player templates).
+//   - Among Player 1's listeners every level with the creature in it has three Reputation Points Message Filters
+//     (class B650BC71; 0x102040 lets a message through when the first Player's morality, his +0x482, is within the
+//     filter's bounds), each with an Event Manager (4C4FE540) behind it: one set for each of the creature's three
+//     looks. Most levels also have a Message Relay (D44B5953) that tells all three Event Managers "OutofRageEnd"
+//     as soon as a way out begins.
+//   - The Event Manager switches on ("On", message 1) a colour layer and a Screen Blur at IntoRageStart, and an
+//     Object Generator five frames after any Player has become the creature (seen with two players: the Event
+//     Manager of the one who was still changing started its generator when the other became the creature). At
+//     "OutofRageEnd" it has them all switched off.
+//       - The colour layer (class C6A811A2, method table 0x350E18): one routine after the views (0x1EFC40, this =
+//         the manager 0x3B82B0, with 0x1EF7A0 as its body) copies the finished frame (0x1FB790), turns it grey into
+//         a work texture, and lays it back over the frame through a colour ramp, once for each active layer (the
+//         list at manager +4, count +0x0C; a layer: its object +4, its state +0x14: 0 off, 1 starting, 4 coming, 3
+//         held, 5 going; its strength +0x18, the pace it goes at +0x1C). 0x1EFB30 (this = the manager; layer)
+//         starts one and sends all the others off.
+//       - The Object Generator (BE08B1A0) makes a Screen Fader (21C015A3) every seven frames from one of six
+//         templates: a picture over the whole frame at strength 0.6 that fades (a screen flash, 0x1131F0).
+//       - The Screen Blur (2C3BC493) has the frame before laid over this one at the frame's very end (0x1A6BF0,
+//         this = the video object [0x3934DC], on to the renderer's 0x1FBAF0) for the seconds of the change itself.
+// Player 2 has no listeners (he is made from Player 1's template while the level runs; the links are the level's
+// own): his change showed none of this. And all three are the whole frame's: Player 1's lay over Player 2's view as
+// well. The owner, 2026-11-29, asked whether it should keep to the half of the player who is changed: "yes".
+//   - Player 2's four messages are handed to those objects among Player 1's listeners (the filters and the relay;
+//     nothing else that listens to Player 1 hears of Player 2). He is the first Player while his own method runs, so
+//     the filters go by his own morality number, as the look of his creature does (it stays where it was when he
+//     was made: the two players' morality is kept in Player 1's). The two players can so have different sets.
+//   - A set is told once: a player's message is not handed to an Event Manager while the other player is in his
+//     rage with the same one (on the way in: while the other is the creature already). The first one in starts it
+//     and the last one out ends it. And the relay is not told of a way out while the other player is in his rage:
+//     it would end his set too. The leaving player's own Event Manager is told "OutofRageEnd" in its place.
+//   - What an Event Manager switches on is noted with it (the layers, the generators, and then the pictures the
+//     generators make) and drawn for the players who are in their rage with that Event Manager: for one of them, the
+//     colour is clipped to his half (the runtime's gpu::g_clip_half) and a picture is laid over his half whole
+//     (gpu::g_flat2d.half with cover); for both, it is the whole frame's as the game has it. A layer of one player's
+//     is not sent off when the other player's starts. The blur is clipped to the half of the player who is changing.
+//     A story moment's own layer or picture is not touched.
+//   S2_COOP_WHOLE_VISION=1: as up to version 74 (tests).
+namespace game_coop {
+constexpr uint32_t kVisionManager = 0x3B82B0, kVisionClass = 0xC6A811A2;
+constexpr uint32_t kFilterClass = 0xB650BC71, kEventManagerClass = 0x4C4FE540, kRelayClass = 0xD44B5953, kGeneratorClass = 0xBE08B1A0, kFaderClass = 0x21C015A3;
+constexpr uint32_t kMessages = 0x384BE8;  // the message manager: its method +0x18 (0x1D7110) hands one message to one object
+struct RageMade {
+    uint32_t handle = 0, manager = 0;  // the object's own handle, and the Event Manager it goes back to
+};
+uint32_t g_rage_player = 0;                    // the Player 1 all of this was learnt for (a new level has a new one)
+uint32_t g_rage_ids[3] = {0x460, 0x461, 0x462};  // a Player's IntoRageStart, IntoRageEnd and OutofRageStart
+constexpr uint32_t kRageOver = 0x463;          // "OutofRageEnd": what the relay tells the Event Managers at a way out
+bool g_rage_ids_read = false;
+std::vector<uint32_t> g_rage_filters;          // Player 1's listeners that are the creature picture's: the filters,
+std::vector<uint32_t> g_rage_relays;           // the relay that tells every set of a way out,
+std::vector<uint32_t> g_rage_managers;         // and the Event Managers behind them: one for each set
+uint64_t g_rage_looked = 0;                    // the frame they were last looked up
+uint32_t g_rage_manager[2] = {};               // the Event Manager each player's rage went to (his set)
+bool g_rage_open[2] = {};                      // he has told of his way in and not yet of his way out
+uint32_t g_rage_gone = 0;                      // frames Player 2 has been in no form with his way out not told
+std::map<uint32_t, uint32_t> g_rage_layers;    // the colour layers the Event Managers have switched on: layer -> Event Manager
+std::map<uint32_t, RageMade> g_rage_generators;  // the Object Generators they have switched on
+std::map<uint32_t, RageMade> g_rage_pictures;  // the pictures those have made
+std::map<uint32_t, int> g_rage_last;           // whose a layer or an Event Manager's pictures last were (kept while they go)
+bool g_vision_inside = false;                  // the colour routine is running
+
+bool VisionOff() {
+    static const bool off = std::getenv("S2_COOP_WHOLE_VISION") != nullptr;
+    return off;
+}
+// 0x40000 changing into the creature, 0x80000 the creature, 0xC0000 changing back
+uint32_t Form(uint32_t player) { return player && mem::Spans(player, 0xC0) ? kernel::R32(player + 0xBC) & 0xC0000 : 0; }
+// in his rage: from the first moment of the change into the creature to the first of the change back
+bool InRage(uint32_t player) {
+    uint32_t form = Form(player);
+    return form == 0x40000 || form == 0x80000;
+}
+bool IsCreature(uint32_t player) { return Form(player) == 0x80000; }
+uint32_t RagePlayer(int which) { return which == 0 ? g_player : g_second && g_second_object ? g_second : 0; }
+bool TwoViews() { return g_second && g_second_object && ViewCamera2() && !g_one_view; }
+int RageKind(uint32_t id) {
+    for (int k = 0; id && k < 3; k++)
+        if (id == g_rage_ids[k]) return k + 1;
+    return 0;
+}
+const char* const kRageNames[4] = {"", "IntoRageStart", "IntoRageEnd", "OutofRageStart"};
+bool RageHas(const std::vector<uint32_t>& list, uint32_t object) { return std::find(list.begin(), list.end(), object) != list.end(); }
+
+// An object's listeners: the objects its own messages are handed to (0x1D7010 walks them: the list at object +0xDC,
+// with an array of 16-bit handles at +0 and their number at +8).
+std::vector<uint32_t> Listeners(uint32_t object) {
+    std::vector<uint32_t> out;
+    if (!object || !mem::Spans(object, 0x110)) return out;
+    uint32_t list = kernel::R32(object + 0xDC);
+    if (!list || !mem::Spans(list, 12)) return out;
+    uint32_t array = kernel::R32(list), count = kernel::R32(list + 8), table = kernel::R32(kObjectManager + 0x0C), entries = kernel::R32(kObjectManager + 0x14);
+    if (!array || !table || count > 256 || !mem::Spans(array, count * 2)) return out;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t h = kernel::R16(array + i * 2);
+        uint32_t to = h && h < entries ? kernel::R32(table + h * 6) : 0;
+        if (to && mem::Spans(to, 0x110) && kernel::R16(to + 0xE6) == h) out.push_back(to);
+    }
+    return out;
+}
+// tests: S2_TEST_LINKS=<frame>: who listens to Player 1, and who to them, four deep
+void LinksDump() {
+    static const uint64_t at = std::getenv("S2_TEST_LINKS") ? uint64_t(std::atoll(std::getenv("S2_TEST_LINKS"))) : 0;
+    if (!at || g_frames != at || !g_player_object) return;
+    std::set<uint32_t> seen;
+    std::vector<std::pair<uint32_t, int>> todo{{g_player_object, 0}};
+    int lines = 0;
+    while (!todo.empty() && lines < 400) {
+        auto [object, depth] = todo.back();
+        todo.pop_back();
+        std::vector<uint32_t> to = Listeners(object);
+        std::string names;
+        for (uint32_t t : to) {
+            char one[64];
+            std::snprintf(one, sizeof one, " %08X(%08X t%u)", t, ClassOf(t), kernel::R32(t + kTemplateWord) & 0xFFFF);
+            names += one;
+        }
+        LOGI("links: depth %d: %08X (class %08X, template %u) has %zu listeners:%s", depth, object, ClassOf(object), kernel::R32(object + kTemplateWord) & 0xFFFF, to.size(),
+             names.c_str());
+        lines++;
+        if (depth >= 4) continue;
+        for (auto it = to.rbegin(); it != to.rend(); ++it)
+            if (seen.insert(*it).second) todo.push_back({*it, depth + 1});
+    }
+}
+
+// Which of Player 1's listeners are the creature picture's.
+void RageLookUp() {
+    g_rage_looked = g_frames ? g_frames : 1;
+    g_rage_filters.clear(), g_rage_relays.clear();
+    std::vector<uint32_t> managers, heard = Listeners(g_player_object);
+    for (uint32_t listener : heard) {
+        if (ClassOf(listener) != kFilterClass) continue;
+        std::vector<uint32_t> to = Listeners(listener);
+        if (to.empty() || !std::all_of(to.begin(), to.end(), [](uint32_t t) { return ClassOf(t) == kEventManagerClass; })) continue;
+        g_rage_filters.push_back(listener);
+        for (uint32_t t : to)
+            if (!RageHas(managers, t)) managers.push_back(t);
+    }
+    for (uint32_t listener : heard) {  // the relay that tells all of them at once
+        if (managers.empty() || ClassOf(listener) != kRelayClass) continue;
+        std::vector<uint32_t> to = Listeners(listener);
+        if (!to.empty() && std::all_of(to.begin(), to.end(), [&](uint32_t t) { return RageHas(managers, t); })) g_rage_relays.push_back(listener);
+    }
+    static size_t relays_before = 0;
+    bool others = managers != g_rage_managers;  // (other objects than before: the level has been loaded again)
+    if (others) {
+        g_rage_managers = managers;
+        g_rage_layers.clear(), g_rage_generators.clear(), g_rage_pictures.clear(), g_rage_last.clear();
+        g_rage_manager[0] = g_rage_manager[1] = 0;
+        g_rage_open[0] = g_rage_open[1] = false;
+    }
+    if (others || g_rage_relays.size() != relays_before) {  // (a level's links come one after the other as it starts)
+        relays_before = g_rage_relays.size();
+        LOGI("vision: of Player 1's %zu listeners %zu filters and %zu relays are the creature picture's, with %zu Event Managers behind them", heard.size(), g_rage_filters.size(),
+             g_rage_relays.size(), managers.size());
+    }
+}
+// one of an object's properties as a number (the object's own property reader: its method +8, the property and -1)
+uint32_t RageProperty(X86Context& ctx, uint32_t object, uint32_t number, uint32_t otherwise) {
+    uint32_t props = object && mem::Spans(object, 0xF0) ? kernel::R32(object + 0xEC) : 0;
+    if (!props || !mem::IsCommitted(props)) return otherwise;
+    uint32_t ecx = ctx.ecx, eax = ctx.eax;
+    ctx.ecx = props;
+    uint32_t at = kernel::CallGuest(ctx, kernel::R32(kernel::R32(props) + 8), {number, 0xFFFFFFFF});
+    ctx.ecx = ecx, ctx.eax = eax;
+    uint32_t value = at && mem::Spans(at, 4) ? kernel::R32(at) : otherwise;
+    return value && value < 0x10000 ? value : otherwise;
+}
+// One message handed to one object as a listener gets it (0x1D7340 makes the record: the message, nothing, no handle;
+// 0x1D7010 hands it on with the number 0xA and 1).
+void RageHand(X86Context& ctx, uint32_t from, uint32_t to, uint32_t id) {
+    static uint32_t record = mem::AllocSystem(16);
+    if (!record || !from || !to || !id) return;
+    uint32_t ecx = ctx.ecx, eax = ctx.eax, edx = ctx.edx;
+    kernel::W32(record, id), kernel::W32(record + 4, 0), kernel::W32(record + 8, 0);
+    ctx.ecx = kMessages;
+    kernel::CallGuest(ctx, kernel::R32(kernel::R32(kMessages) + 0x18), {from, to, record, 0xA, 1});
+    ctx.ecx = ecx, ctx.eax = eax, ctx.edx = edx;
+}
+// Player 2 tells his listeners of his rage (the hook of 0x1D7340). He has none: the level's are Player 1's.
+void RageFromSecond(X86Context& ctx, int kind, uint32_t id) {
+    RageLookUp();
+    static int said = 0;
+    if (said++ < 60)
+        LOGI("vision: Player 2's %s (%X, his morality %.0f) is handed to the level's %zu objects of the creature's picture", kRageNames[kind], id, ReadF(g_second + 0x482),
+             g_rage_filters.size() + g_rage_relays.size());
+    uint32_t place = ListSecondFirst();  // (he is the first Player for the filters: so he is already, inside his own method)
+    std::vector<uint32_t> to = g_rage_filters;  // (copies: the hand-over comes back into the hooks)
+    to.insert(to.end(), g_rage_relays.begin(), g_rage_relays.end());
+    for (uint32_t entry : to) RageHand(ctx, g_second_object, entry, id);
+    ListSecondBack(place);
+}
+// A player's message of his rage on its way to one object (the hook of 0x1D7110): true when it is not to be handed
+// on. (The players' own listeners, the filters among them, get it as ever; a filter hands it on to its Event Manager
+// through the same routine, with the player as its sender still.)
+bool RageDrops(X86Context& ctx, uint32_t from, uint32_t to, uint32_t id) {
+    if (g_rage_managers.empty() || VisionOff()) return false;
+    int kind = RageKind(id);
+    if (!kind) return false;
+    int who = from == g_player_object ? 0 : 1;
+    uint32_t other = RagePlayer(1 - who);
+    if (RageHas(g_rage_managers, to)) {
+        bool shared = other && g_rage_manager[1 - who] == to && (kind == 2 ? IsCreature(other) : InRage(other));
+        static int said = 0;
+        if (said++ < 80)
+            LOGI("vision: Player %d's %s reaches the Event Manager %08X: %s", who + 1, kRageNames[kind], to,
+                 shared ? "the other player is in his rage with the same one, it is not told again" : "handed on");
+        if (kind == 1) g_rage_manager[who] = to;  // (his set from now on, whoever started it)
+        return shared;
+    }
+    if (kind == 3 && other && InRage(other) && RageHas(g_rage_relays, to)) {
+        uint32_t own = g_rage_manager[who];
+        bool apart = own && own != g_rage_manager[1 - who];
+        static int said = 0;
+        if (said++ < 40)
+            LOGI("vision: Player %d's %s is not handed to the relay %08X (the other player is in his rage)%s", who + 1, kRageNames[kind], to,
+                 apart ? ": his own Event Manager is told that it is over" : "");
+        if (apart) RageHand(ctx, to, own, kRageOver);
+        return true;
+    }
+    return false;
+}
+// A message is handed over (the hook of 0x1D6C60: the taker, and the record with its sender): what the creature
+// picture's Event Managers switch on is theirs.
+void RageLearn(uint32_t to, uint32_t record) {
+    if (!record || !mem::Spans(record, 12)) return;
+    uint32_t from = kernel::R32(record);
+    if (!RageHas(g_rage_managers, from)) return;
+    uint32_t message = kernel::R32(record + 4);
+    uint32_t id = message > 3 && mem::Spans(message, 4) ? kernel::R32(message) : message;
+    if (id != 1 || !to || !mem::Spans(to, 0x110)) return;
+    uint32_t cls = ClassOf(to);
+    if (cls == kVisionClass) {
+        uint32_t layer = kernel::R32(to + kClassObject);
+        auto it = g_rage_layers.find(layer);
+        if (it == g_rage_layers.end() || it->second != from) {
+            if (g_rage_layers.size() > 32) g_rage_layers.clear();
+            g_rage_layers[layer] = from;
+            LOGI("vision: a colour layer of the creature's picture: %08X (object %08X, template %u), switched on by the Event Manager %08X", layer, to,
+                 kernel::R32(to + kTemplateWord) & 0xFFFF, from);
+        }
+    } else if (cls == kGeneratorClass) {
+        uint32_t h = kernel::R16(to + 0xE6);
+        auto it = g_rage_generators.find(to);
+        if (it == g_rage_generators.end() || it->second.handle != h || it->second.manager != from) {
+            if (g_rage_generators.size() > 32) g_rage_generators.clear();
+            g_rage_generators[to] = {h, from};
+            LOGI("vision: a generator of the creature's pictures: object %08X (template %u), switched on by the Event Manager %08X", to, kernel::R32(to + kTemplateWord) & 0xFFFF,
+                 from);
+        }
+    }
+}
+// an object is about to make another from a template (the hook of 0x18C370): the Event Manager of the maker when it
+// is one of those generators, else 0
+uint32_t RageGenerator(uint32_t object) {
+    if (g_rage_generators.empty()) return 0;
+    auto it = g_rage_generators.find(object);
+    if (it == g_rage_generators.end()) return 0;
+    if (!mem::Spans(object, 0x110) || kernel::R16(object + 0xE6) != it->second.handle || ClassOf(object) != kGeneratorClass) {
+        g_rage_generators.erase(it);
+        return 0;
+    }
+    return it->second.manager;
+}
+// ... and what it made: one of the creature's pictures
+void RagePictureMade(uint32_t object, uint32_t manager) {
+    if (!object || !mem::Spans(object, 0x110) || ClassOf(object) != kFaderClass) return;
+    if (g_rage_pictures.size() > 48) {  // (those that are gone)
+        for (auto it = g_rage_pictures.begin(); it != g_rage_pictures.end();)
+            it = !mem::Spans(it->first, 0x110) || kernel::R16(it->first + 0xE6) != it->second.handle || int32_t(kernel::R32(it->first + 8)) < 0 ? g_rage_pictures.erase(it)
+                                                                                                                                                 : std::next(it);
+        if (g_rage_pictures.size() > 48) g_rage_pictures.clear();
+    }
+    g_rage_pictures[object] = {kernel::R16(object + 0xE6), manager};
+    static bool said = false;
+    if (!said) {
+        said = true;
+        LOGI("vision: the creature's pictures are drawn for the player who is the creature (the first: object %08X, template %u)", object, kernel::R32(object + kTemplateWord) & 0xFFFF);
+    }
+}
+// whose something of an Event Manager's is now: 1 Player 1's, 2 Player 2's, 3 both, 0 nobody's
+int RageMask(uint32_t manager, bool creature) {
+    int mask = 0;
+    for (int who = 0; who < 2; who++) {
+        uint32_t player = RagePlayer(who);
+        if (player && g_rage_manager[who] == manager && (creature ? IsCreature(player) : InRage(player))) mask |= 1 << who;
+    }
+    return mask;
+}
+// A screen flash's entry (the hook of 0x1131F0): -1 when it is not one of the creature's pictures, else where it
+// goes: 0 the whole frame, 1 or 2 that player's half, 3 nowhere.
+int RagePictureHalf(uint32_t manager, uint32_t index) {
+    if (g_rage_pictures.empty() || VisionOff() || !TwoViews()) return -1;
+    uint32_t list = kernel::R32(manager + 6);
+    if (!list || index >= kernel::R32(manager + 0xE) || !mem::IsCommitted(list + index * 0x16 + 0x16)) return -1;
+    uint32_t h = kernel::R16(list + index * 0x16 + 0x14), table = kernel::R32(kObjectManager + 0x0C);
+    uint32_t owner = table && h ? kernel::R32(table + h * 6) : 0;
+    auto it = owner ? g_rage_pictures.find(owner) : g_rage_pictures.end();
+    if (it == g_rage_pictures.end() || it->second.handle != h) return -1;
+    uint32_t set = it->second.manager;
+    int mask = RageMask(set, true);
+    if (mask) g_rage_last[set] = mask;
+    else if (RageMask(set, false)) return 3;  // (the generator is kept going for a player who is still changing: nobody's yet)
+    else mask = g_rage_last[set];  // (the last ones fade while he changes back)
+    return mask == 1 || mask == 2 ? mask : 0;
+}
+// the half a colour layer is drawn for (0: the whole frame)
+int LayerHalf(uint32_t layer) {
+    if (VisionOff() || !TwoViews()) return 0;
+    auto it = g_rage_layers.find(layer);
+    if (it == g_rage_layers.end()) return 0;  // (a story moment's: the whole frame's)
+    int mask = RageMask(it->second, false);
+    if (mask) g_rage_last[layer] = mask;  // (kept while it goes, after the last of them has begun to change back)
+    else mask = g_rage_last[layer];
+    return mask == 1 || mask == 2 ? mask : 0;
+}
+// the half the blur of a change is for (0: the whole frame)
+int BlurHalf() {
+    static int last = 0;
+    static uint64_t last_frame = 0;
+    if (VisionOff() || !TwoViews() || g_rage_managers.empty()) return 0;
+    int mask = (Form(g_player) ? 1 : 0) | (Form(g_second) ? 2 : 0);  // (any part of the change, in or out)
+    if (mask) last = mask, last_frame = g_frames;
+    else if (g_frames - last_frame < 90) mask = last;  // (it goes on for a moment after the change)
+    return mask == 1 || mask == 2 ? mask : 0;
+}
+// Once a frame, with the players found (Frame).
+void VisionStep(X86Context& ctx) {
+    LinksDump();
+    if (g_rage_player != g_player) {  // another level, or none
+        g_rage_player = g_player;
+        g_rage_filters.clear(), g_rage_relays.clear(), g_rage_managers.clear();
+        g_rage_layers.clear(), g_rage_generators.clear(), g_rage_pictures.clear(), g_rage_last.clear();
+        g_rage_manager[0] = g_rage_manager[1] = 0;
+        g_rage_open[0] = g_rage_open[1] = false;
+        g_rage_ids_read = false, g_rage_gone = 0, g_rage_looked = 0;
+    }
+    if (!g_player || !g_player_object) return;
+    {   // the record: every layer as its state changes
+        static std::map<uint32_t, uint32_t> seen;
+        uint32_t list = kernel::R32(kVisionManager + 4), count = kernel::R32(kVisionManager + 0x0C);
+        if (!list || count > 64 || !mem::Spans(list, count * 4)) count = 0;
+        for (uint32_t i = 0; i < count; i++) {
+            uint32_t layer = kernel::R32(list + i * 4);
+            if (layer < 0x10000 || !mem::Spans(layer, 0x20)) continue;
+            uint32_t state = kernel::R32(layer + 0x14);
+            auto it = seen.find(layer);
+            if ((it != seen.end() && it->second == state) || seen.size() > 600) continue;
+            seen[layer] = state;
+            uint32_t object = kernel::R32(layer + 4), ramp = kernel::R32(layer + 8);
+            bool whole = object >= 0x10000 && mem::Spans(object, 0x114);
+            LOGI("vision: layer %u of %u (%08X): state %u, strength %.2f, ramp %08X; its object %08X of class %08X, template %u; Player 1's states %08X, Player 2's %08X%s", i + 1,
+                 count, layer, state, ReadF(layer + 0x18), ramp && mem::Spans(ramp, 8) ? kernel::R32(ramp + 4) : 0, object, whole ? ClassOf(object) : 0,
+                 whole ? kernel::R32(object + kTemplateWord) & 0xFFFF : 0, kernel::R32(g_player + 0xBC), g_second ? kernel::R32(g_second + 0xBC) : 0,
+                 g_rage_layers.count(layer) ? " (the creature's)" : "");
+        }
+    }
+    if (VisionOff()) return;
+    if (!g_rage_looked || g_frames - g_rage_looked >= 30) RageLookUp();
+    if (!g_rage_ids_read) {
+        g_rage_ids_read = true;
+        for (uint32_t k = 0; k < 3; k++) g_rage_ids[k] = RageProperty(ctx, g_player_object, 0x31 + k, 0x460 + k);
+        if (g_rage_ids[0] != 0x460 || g_rage_ids[1] != 0x461 || g_rage_ids[2] != 0x462)
+            LOGI("vision: this level's Player names his rage messages %X, %X and %X", g_rage_ids[0], g_rage_ids[1], g_rage_ids[2]);
+    }
+    // Player 2 told of his way in and is in no form any more, with no way out told (he was taken out of the level in
+    // the middle of it): his Event Manager is told that it is over, unless Player 1 is in his rage with the same one.
+    if (g_rage_open[1] && !Form(RagePlayer(1))) {
+        if (++g_rage_gone > 90) {
+            bool shared = g_rage_manager[0] == g_rage_manager[1] && InRage(g_player);
+            LOGI("vision: Player 2 is in no form any more and never told of his way out: %s",
+                 !g_rage_manager[1] ? "no Event Manager had heard of it" : shared ? "Player 1 is in his rage with the same Event Manager" : "his Event Manager is told that it is over");
+            if (g_rage_manager[1] && !shared && !g_rage_filters.empty()) RageHand(ctx, g_rage_filters[0], g_rage_manager[1], kRageOver);
+            g_rage_open[1] = false, g_rage_gone = 0;
+        }
+    } else {
+        g_rage_gone = 0;
+    }
+}
+}  // namespace game_coop
+// A Player tells his listeners (from, the message, -).
+X86_EXTERN_FUNC(__imp__sub_001D7340);
+X86_FUNC(sub_001D7340) {
+    using namespace game_coop;
+    uint32_t from = kernel::R32(ctx.esp + 4), id = kernel::R32(ctx.esp + 8);
+    if (from && g_player_object && !VisionOff()) {
+        int kind = from == g_player_object || from == g_second_object ? RageKind(id) : 0, who = from == g_player_object ? 0 : 1;
+        if (kind == 1) g_rage_manager[who] = 0, g_rage_open[who] = true;  // (his set is the Event Manager this one reaches)
+        if (kind == 3) g_rage_open[who] = false;
+        if (kind && who == 1) RageFromSecond(ctx, kind, id);
+    }
+    __imp__sub_001D7340(ctx, base);
+}
+// The colour routine. Each layer's own draw is clipped for the player it is for (below); the copy of the frame and
+// the grey picture are whole.
+X86_EXTERN_FUNC(__imp__sub_001EFC40);
+X86_FUNC(sub_001EFC40) {
+    using namespace game_coop;
+    g_vision_inside = ctx.ecx == kVisionManager && g_player;
+    __imp__sub_001EFC40(ctx, base);
+    g_vision_inside = false;
+    gpu::g_clip_half = 0;
+}
+// A step of the routine's walk through the layers (0x1EF950 on): this call comes once for each layer that is drawn,
+// just before its draw (at 0x1EF9CD, with the routine's place in the list in ebp).
+X86_EXTERN_FUNC(__imp__sub_001117D0);
+X86_FUNC(sub_001117D0) {
+    using namespace game_coop;
+    if (g_vision_inside && kernel::R32(ctx.esp) == 0x1EF9D2) {
+        uint32_t list = kernel::R32(kVisionManager + 4), count = kernel::R32(kVisionManager + 0x0C);
+        gpu::g_clip_half = list && ctx.ebp < count && count <= 64 && mem::Spans(list, count * 4) ? LayerHalf(kernel::R32(list + ctx.ebp * 4)) : 0;
+    }
+    __imp__sub_001117D0(ctx, base);
+}
+// A layer is started (this = the manager; the layer): all the others are sent off, this one is set to "starting"
+// and put at the end of the list, whether or not it is in the list already.
+//   - A layer of the one player's rage is not sent off when the other player's starts: its state and its pace are
+//     put back.
+//   - A layer listed twice is moved on twice a frame and drawn twice: a second entry is taken out again.
+X86_EXTERN_FUNC(__imp__sub_001EFB30);
+X86_FUNC(sub_001EFB30) {
+    using namespace game_coop;
+    uint32_t manager = ctx.ecx, layer = kernel::R32(ctx.esp + 4);
+    struct Kept {
+        uint32_t layer, state, pace;
+    };
+    std::vector<Kept> kept;
+    if (manager == kVisionManager && !VisionOff() && g_rage_layers.count(layer)) {
+        uint32_t list = kernel::R32(manager + 4), count = kernel::R32(manager + 0x0C);
+        if (!list || count > 64 || !mem::Spans(list, count * 4)) count = 0;
+        for (uint32_t i = 0; i < count; i++) {
+            uint32_t other = kernel::R32(list + i * 4);
+            auto it = other != layer ? g_rage_layers.find(other) : g_rage_layers.end();
+            if (it == g_rage_layers.end() || it->second == g_rage_layers[layer] || !RageMask(it->second, false) || !mem::Spans(other, 0x20)) continue;
+            kept.push_back({other, kernel::R32(other + 0x14), kernel::R32(other + 0x1C)});
+        }
+    }
+    __imp__sub_001EFB30(ctx, base);
+    if (manager != kVisionManager) return;
+    for (const Kept& k : kept) {
+        kernel::W32(k.layer + 0x14, k.state), kernel::W32(k.layer + 0x1C, k.pace);
+        LOGI("vision: layer %08X is the other player's and stays on while layer %08X starts", k.layer, layer);
+    }
+    uint32_t list = kernel::R32(manager + 4), count = kernel::R32(manager + 0x0C);
+    if (!list || count < 2 || count > 64 || !mem::Spans(list, count * 4)) return;
+    bool first = false;
+    for (uint32_t i = 0; i < count; i++) {
+        if (kernel::R32(list + i * 4) != layer) continue;
+        if (!first) {
+            first = true;
+            continue;
+        }
+        count--;
+        kernel::W32(list + i * 4, kernel::R32(list + count * 4));
+        kernel::W32(manager + 0x0C, count);
+        i--;
+        LOGI("vision: layer %08X was started while it was on: its second place in the list is taken out", layer);
+    }
+}
+// The blur of a change, at the frame's very end (this = the video object): the frame before, laid over this one.
+X86_EXTERN_FUNC(__imp__sub_001A6BF0);
+X86_FUNC(sub_001A6BF0) {
+    gpu::g_clip_half = game_coop::BlurHalf();
+    __imp__sub_001A6BF0(ctx, base);
+    gpu::g_clip_half = 0;
 }
 
 // A Player's own pieces of the menu system's layer: his aiming marks (+0x7D4, +0x7D8, +0x7DC: 0x1DE10 makes them), the
@@ -6098,7 +6595,10 @@ X86_FUNC(sub_0018C370) {
                  owner && mem::Spans(owner, 0x110) ? game_coop::ClassOf(owner) : 0, game_coop::g_running, game_coop::Callers(ctx, 14).c_str());
         }
     }
+    // (one of the creature's pictures, made by its generator: see "the creature form's picture")
+    uint32_t rage = game_coop::RageGenerator(kernel::R32(ctx.esp + 4));
     __imp__sub_0018C370(ctx, base);
+    if (rage) game_coop::RagePictureMade(ctx.eax, rage);
 }
 
 // ---- the messages a stand-in body sends ------------------------------------------------------------------------------
@@ -6112,6 +6612,12 @@ X86_FUNC(sub_001D7110) {
     using namespace game_coop;
     uint32_t from = kernel::R32(ctx.esp + 4), to = kernel::R32(ctx.esp + 8), message = kernel::R32(ctx.esp + 12);
     uint32_t id = message > 3 && mem::Spans(message, 4) ? kernel::R32(message) : message;
+    // (a set of the creature's picture is told of a rage once, while both players are in theirs with it: see "the
+    // creature form's picture")
+    if (from && (from == g_player_object || from == g_second_object) && RageDrops(ctx, from, to, id)) {
+        kernel::Return(ctx, 0, 5);
+        return;
+    }
     int sender = -1, taker = -1;
     for (int which = 0; which < 2; which++) {
         const Double& d = g_doubles[which];
@@ -6149,6 +6655,39 @@ X86_FUNC(sub_001D7110) {
         return;
     }
     __imp__sub_001D7110(ctx, base);
+}
+
+// A message is handed to an object (0x1D6C60: this = the taker; a record of the sender, the message and a number).
+// Tests: S2_MESSAGE_WINDOW=<frames>: every kind of message handed to any object for that many frames after a Player's
+// form (0xC0000 of +0xBC) changes: what the level's own objects do at a change into the creature and back.
+X86_EXTERN_FUNC(__imp__sub_001D6C60);
+X86_FUNC(sub_001D6C60) {
+    using namespace game_coop;
+    if (!g_rage_managers.empty()) RageLearn(ctx.ecx, kernel::R32(ctx.esp + 4));  // (see "the creature form's picture")
+    static const int span = std::getenv("S2_MESSAGE_WINDOW") ? std::max(2, std::atoi(std::getenv("S2_MESSAGE_WINDOW"))) : 0;
+    if (span && g_player && mem::Spans(g_player, 0xC0)) {
+        static uint32_t form[2] = {};
+        static uint64_t until = 0;
+        static std::set<std::tuple<uint32_t, uint32_t, uint32_t>> seen;
+        uint32_t now[2] = {kernel::R32(g_player + 0xBC) & 0xC0000, g_second && mem::Spans(g_second, 0xC0) ? kernel::R32(g_second + 0xBC) & 0xC0000 : 0};
+        if (now[0] != form[0] || now[1] != form[1]) {
+            LOGI("message window: frame %llu: the forms are now %05X and %05X (they were %05X and %05X)", (unsigned long long)g_frames, now[0], now[1], form[0], form[1]);
+            form[0] = now[0], form[1] = now[1];
+            until = g_frames + uint64_t(span);
+            seen.clear();
+        }
+        uint32_t to = ctx.ecx, record = kernel::R32(ctx.esp + 4);
+        if (g_frames < until && to && mem::Spans(to, 0x110) && record && mem::Spans(record, 12)) {
+            uint32_t from = kernel::R32(record), message = kernel::R32(record + 4), number = kernel::R32(record + 8);
+            uint32_t id = message > 3 && mem::Spans(message, 4) ? kernel::R32(message) : message;
+            bool whole = from && mem::Spans(from, 0x110);
+            if (seen.size() < 900 && seen.insert({to, id, from}).second)
+                LOGI("message window: frame %llu: message %X (number %X) from %s (%08X, template %u) to %s (%08X, template %u), asked from %s", (unsigned long long)g_frames, id,
+                     number, whole ? WhoIs(from).c_str() : "nobody", from, whole ? kernel::R32(from + kTemplateWord) & 0xFFFF : 0, WhoIs(to).c_str(), to,
+                     kernel::R32(to + kTemplateWord) & 0xFFFF, Callers(ctx, 12).c_str());
+        }
+    }
+    __imp__sub_001D6C60(ctx, base);
 }
 
 // A stand-in body's throw is for show (game_coop::DoubleTakesInHand has the game's three steps): its "the thing is

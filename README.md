@@ -48,7 +48,8 @@ menu is Player 1's, the other one is Player 2's.
   picks up ammunition, guns and melee weapons (whatever one player picks up of those, the other gets too), has
   his own health, rage meter and ammunition on his half of the screen, and comes back beside Player 1 after
   scenes and level changes. Health bottles are Player 1's to pick up, and heal both.
-- Each player changes into the creature with his own button. Guns never run out of ammunition, for both.
+- Each player changes into the creature with his own button, and the creature's coloured picture is on his half of
+  the screen only. Guns never run out of ammunition, for both.
 - A creature that jumps on one player holds that player alone: he shakes it off with his own controller while
   the other fights on.
 - Player 2 stuck or left behind? He holds A+B+X+Y for five seconds and is beside Player 1.
