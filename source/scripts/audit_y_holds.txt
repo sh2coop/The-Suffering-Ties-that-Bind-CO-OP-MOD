@@ -1,0 +1,5 @@
+# audit: holds Y (pick up) several times
+24 Y 3.0
+29 Y 3.0
+34 Y 3.0
+39 Y 3.0

@@ -399,6 +399,49 @@ void DecodeLevel(const TextureDesc& d, uint32_t level, uint32_t face, const uint
             }
 }
 
+// [local change, The Suffering: Ties That Bind] (texture.h)
+bool EncodeSurface(const TextureDesc& d, const uint8_t* bgra, uint32_t src_pitch, uint8_t* guest) {
+    const FormatInfo& f = Format(d.format);
+    if (f.compressed || f.depth || d.cube || d.depth != 1 || !d.width || !d.height) return false;
+    // what one texel is made of: 8888, 565, 1555 (alpha or not) or 4444
+    enum { k8888, k565, k1555, k4444 } kind;
+    switch (d.format) {
+        case 0x06: case 0x07: case 0x12: case 0x1E: kind = k8888; break;
+        case 0x05: case 0x11: kind = k565; break;
+        case 0x02: case 0x03: case 0x10: case 0x1C: kind = k1555; break;
+        case 0x04: case 0x1D: kind = k4444; break;
+        default: return false;
+    }
+    uint32_t bpp = kind == k8888 ? 4 : 2;
+    bool morton = !d.linear;
+    if (!morton && d.pitch < d.width * bpp) return false;
+    std::vector<uint32_t> xs, ys;
+    if (morton) {
+        uint32_t mx, my, mz;
+        SwizzleMasks(d.width, d.height, 1, mx, my, mz);
+        xs.resize(d.width), ys.resize(d.height);
+        for (uint32_t x = 0; x < d.width; x++) xs[x] = Deposit(x, mx);
+        for (uint32_t y = 0; y < d.height; y++) ys[y] = Deposit(y, my);
+    }
+    for (uint32_t y = 0; y < d.height; y++) {
+        const uint8_t* row = bgra + size_t(y) * src_pitch;
+        for (uint32_t x = 0; x < d.width; x++) {
+            const uint8_t* c = row + size_t(x) * 4;  // B G R A
+            uint8_t* o = guest + (morton ? size_t(xs[x] | ys[y]) * bpp : size_t(y) * d.pitch + size_t(x) * bpp);
+            if (kind == k8888) {
+                std::memcpy(o, c, 4);
+                continue;
+            }
+            uint16_t v;
+            if (kind == k565) v = uint16_t((c[2] >> 3) << 11 | (c[1] >> 2) << 5 | (c[0] >> 3));
+            else if (kind == k1555) v = uint16_t((c[3] >> 7) << 15 | (c[2] >> 3) << 10 | (c[1] >> 3) << 5 | (c[0] >> 3));
+            else v = uint16_t((c[3] >> 4) << 12 | (c[2] >> 4) << 8 | (c[1] >> 4) << 4 | (c[0] >> 4));
+            std::memcpy(o, &v, 2);
+        }
+    }
+    return true;
+}
+
 uint32_t LinearColorFormat(uint32_t f) {
     switch (f) {
         case 0x06: return 0x12;

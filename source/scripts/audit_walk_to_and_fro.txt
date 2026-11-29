@@ -1,0 +1,17 @@
+# audit: a player walks forward and back, two seconds each way, from 27 s to 59 s
+27.0 LS 1.6
+29.0 LSD 1.6
+31.0 LS 1.6
+33.0 LSD 1.6
+35.0 LS 1.6
+37.0 LSD 1.6
+39.0 LS 1.6
+41.0 LSD 1.6
+43.0 LS 1.6
+45.0 LSD 1.6
+47.0 LS 1.6
+49.0 LSD 1.6
+51.0 LS 1.6
+53.0 LSD 1.6
+55.0 LS 1.6
+57.0 LSD 1.6

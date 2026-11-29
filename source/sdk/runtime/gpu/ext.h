@@ -41,9 +41,11 @@ struct Target {
     // whether another texture has been found on its memory since (D3D12Backend::SamplesTarget)
     uint32_t guest_format = 0;
     bool guest_linear = false;
+    uint32_t guest_pitch = 0;  // (plain rows only)
     uint64_t rt_frame = 0;
     uint64_t now_frame = ~0ull, now_sig = 0;
     bool taken = false;
+    uint64_t own_frame = ~0ull;  // the frame its bytes were last noted as its own (D3D12Backend::BindTargets)
 };
 
 // what the renderer lends an extension, on the render thread

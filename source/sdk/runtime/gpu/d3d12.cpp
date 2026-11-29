@@ -322,6 +322,27 @@ bool Changed(const Target& t) {
     return false;
 }
 
+// [local change, The Suffering: Ties That Bind] A colour target's surface as the title's memory has it (EnsureTarget).
+TextureDesc GuestLayout(uint32_t data, uint32_t format, bool linear, uint32_t pitch, uint32_t gw, uint32_t gh) {
+    TextureDesc d;
+    d.data = data;
+    d.format = format;
+    d.width = gw, d.height = gh;
+    d.linear = linear;
+    d.pitch = linear ? (pitch ? pitch : GuestPitch(gw)) : gw * Format(format).bits / 8;
+    return d;
+}
+// 32 bits a pixel in plain rows: the frame buffers. Only those are compared with what was read back (Changed,
+// LatchCpuChanges); any other surface that the CPU wrote is decoded whole (UploadTarget).
+bool PlainRows32(uint32_t format, bool linear) { return linear && Format(format).bits == 32 && !Format(format).depth; }
+// BGRA rows of gw * 4 bytes, src_pitch apart, into the surface: false when its format is not one that is written
+// (its memory is left alone then)
+bool WriteGuestSurface(const TextureDesc& d, const uint8_t* bgra, uint32_t src_pitch) {
+    uint32_t bytes = LevelSize(d, 0);
+    if (!d.data || !bytes || !mem::IsCommitted(d.data) || !mem::IsCommitted(d.data + bytes - 1)) return false;
+    return EncodeSurface(d, bgra, src_pitch, static_cast<uint8_t*>(kernel::HostPtr(d.data)));
+}
+
 // [local change, The Suffering: Ties That Bind] the GPU writes a colour target (a draw, a clear, a copy): it is the
 // title's picture (again), and the bytes that lie in its memory now are no news (see D3D12Backend::SamplesTarget)
 void DrawnInto(Target& t, uint64_t frame) {
@@ -781,6 +802,7 @@ private:
         uint32_t data;
         uint32_t w;
         uint32_t h;
+        uint32_t bytes = 0, guest_format = 0, levels = 0;  // [local change, The Suffering: Ties That Bind] (FinishCapture)
     };
     std::vector<CapTex> cap_tex_;
     ComPtr<ID3D12Resource> lut_;
@@ -809,6 +831,9 @@ private:
         uint32_t gh = 0;
         uint32_t row_pitch = 0;
         uint32_t next = 0;
+        // [local change, The Suffering: Ties That Bind] the surface's own layout in the title's memory (EnsureTarget)
+        uint32_t guest_format = 0x12, guest_pitch = 0;
+        bool guest_linear = true;
     };
     std::unordered_map<uint32_t, Late> late_;
     std::mutex late_lock_;                      // DeliverLate runs on the title's thread
@@ -1214,7 +1239,19 @@ Target* D3D12Backend::EnsureTarget(const Surface& s, bool depth) {
     if (ext_ && !ext_->TargetKey(s, depth, alt)) return nullptr;
     TargetSlot slot = FindTargetSlot(s, depth, alt);
     UpdateTargetUsed(slot.data);
-    if (slot.sized) return &slot.it->second;
+    if (slot.sized) {
+        // [local change, The Suffering: Ties That Bind] the same address and size, but another surface than the one
+        // the target was made for (the title let the old one go and made this one there): its layout is this one's
+        Target& have = slot.it->second;
+        TextureDesc sd;
+        if (!depth && DescribeSurface(s, sd) && (sd.format != have.guest_format || sd.linear != have.guest_linear)) {
+            have.guest_format = sd.format, have.guest_linear = sd.linear, have.guest_pitch = sd.linear ? sd.pitch : 0;
+            have.bytes = LevelSize(sd, 0);
+            have.read.clear();
+            have.sig = MemSig(have.data, have.bytes);
+        }
+        return &have;
+    }
     if (slot.it != targets_.end()) ReleaseTarget(slot.it);
     Target t;
     t.depth = depth;
@@ -1227,11 +1264,26 @@ Target* D3D12Backend::EnsureTarget(const Surface& s, bool depth) {
     t.data = slot.data;
     t.bytes = GuestPitch(slot.gw) * slot.gh;
     if (depth) t.bytes = slot.gw * slot.gh * 4;
+    {   // [local change, The Suffering: Ties That Bind] The surface's own format, order and size in the title's
+        // memory. A colour target was taken to be 32 bits a pixel in plain rows there, whatever the surface: right for
+        // the frame buffers, and twice the memory of a 16-bit one. The theatre's screen and the television sets of
+        // 03a and 03b are 512 x 512 R5G6B5 surfaces in Morton order, 512 KB each: a read-back (Sync, whenever the
+        // title locks or waits on the surface) wrote 1 MB of 32-bit rows there, and the 512 KB behind the surface
+        // are the level's textures. Creatures, walls and pipes came out as green noise (the owner, 2026-11-28:
+        // "enemies without textures", "green stuff"; captured 2026-11-28: a creature's DXT5 texture whose memory
+        // began 13 12 0F FF, the scene's clear colour as a 32-bit pixel). The signature of "the target's bytes" ran
+        // over the same neighbours, which is why such a target read as "its bytes have changed" every dozen frames.
+        TextureDesc sd;
+        if (!depth && DescribeSurface(s, sd)) {
+            t.guest_format = sd.format, t.guest_linear = sd.linear, t.guest_pitch = sd.linear ? sd.pitch : 0;
+            t.bytes = LevelSize(sd, 0);
+        }
+    }
     t.epoch = DirtyEpoch(slot.data);
     t.sig = MemSig(slot.data, t.bytes);
     {   // [local change, The Suffering: Ties That Bind] (see SamplesTarget)
         TextureDesc sd;
-        if (DescribeSurface(s, sd)) t.guest_format = sd.format, t.guest_linear = sd.linear;
+        if (depth && DescribeSurface(s, sd)) t.guest_format = sd.format, t.guest_linear = sd.linear;
         t.rt_frame = frame_;
         static int said = 0;
         if (said++ < 300)
@@ -1258,6 +1310,13 @@ bool D3D12Backend::BindTargets(const State& s) {
     if (rt) {
         DrawnInto(*rt, frame_);  // [local change, The Suffering: Ties That Bind]
         if (LatchCpuWrite(*rt)) UploadTarget(*rt, s.rt);
+        // [local change, The Suffering: Ties That Bind] Once a frame, after a write by the CPU has been looked for:
+        // what lies in its memory now is the target's own, whatever was there when it was made (SamplesTarget asks
+        // later whether that has changed: only then has the title put something else there).
+        if (rt->own_frame != frame_) {
+            rt->own_frame = frame_;
+            rt->sig = MemSig(rt->data, rt->bytes);
+        }
         Transition(rt->res.Get(), rt->state, D3D12_RESOURCE_STATE_RENDER_TARGET);
         rt->drawn = true;
     }
@@ -2104,11 +2163,14 @@ bool D3D12Backend::SamplesTarget(Target& t, const TextureDesc& d, const FormatIn
     static const bool old = std::getenv("S2_GPU_OLD_TARGETS") != nullptr;
     if (t.depth) return true;
     if (t.taken) return old;
-    // (not after a few frames: a target the title draws into now and then, a reflection or a light's picture made
-    // every dozen frames, was taken for a texture 13 frames after it was made and the pipes of 03b showed rows of
-    // green dots, its stale bytes; the owner's session 31, 2026-11-28. A level lets go of its targets for good.)
-    constexpr uint64_t kLetGoFrames = 600;
-    if (frame_ - t.rt_frame <= kLetGoFrames) return true;
+    // (Version 71 waited 600 frames here instead of 8, on the reading that a picture the title draws only now and
+    // then had been taken for a texture too soon: the owner's session 31, "its bytes have changed" 13 frames after a
+    // draw. What had changed was not its bytes. The targets in question, the theatre's screen and the television
+    // sets of 03a and 03b, are 16-bit surfaces, and the signature was taken over twice their size, 512 KB of the
+    // level's textures behind them included (EnsureTarget has the whole of it). With the signature over the
+    // target's own bytes, and those noted once a frame as it is drawn into, "changed" means what it says, and a
+    // texture loaded where a target was is drawn as itself after eight frames and not after ten seconds.)
+    if (frame_ - t.rt_frame <= kStaleFrames) return true;
     if (t.now_frame != frame_) {
         t.now_frame = frame_;
         t.now_sig = MemSig(t.data, t.bytes);
@@ -2668,7 +2730,7 @@ void D3D12Backend::CaptureTextures(const State& s, const DrawTextures& stages) {
         fprintf(cap_, " | t%d %08X fmt %X %ux%u%s%s", i, d.data, d.format, d.width, d.height, tg ? " target" : "",
                 res ? "" : " unbound");
         if (res && !tg && stages.info[i].kind == kTex2D && cap_seen_.insert(d.data).second) {
-            cap_tex_.push_back({res, stages.sv[i].Format, d.data, d.width, d.height});
+            cap_tex_.push_back({res, stages.sv[i].Format, d.data, d.width, d.height, TotalSize(d), d.format, d.levels});
         }
     }
 }
@@ -2707,12 +2769,25 @@ void D3D12Backend::CaptureDraw(const State& s, uint32_t prim, uint32_t count, co
             cap_i_++, s.rt.data, bound_ds_ ? s.zs.data : 0, prim, count, s.vs_handle, s.ps ? s.ps->handle : 0, k.blend,
             k.src, k.dst, k.zen, k.zfunc, k.zwrite, k.zbias, k.zslope, k.cull, k.wmask, c.pc[0][0], c.pc[0][1],
             c.pc[0][2], c.pc[0][3]);
+    // [local change, The Suffering: Ties That Bind] what the fixed-function stages work with (2026-11-28: the theatre's
+    // screen drew its projected picture with a factor the capture did not show): the texture factor, the alpha test
+    // (on, function, reference), fog (on, table mode), lighting, and each stage's colour and alpha operation with
+    // its two arguments
+    fprintf(cap_, " tf %08X at %u %X %X fog %u %u lit %u", s.rs[kRsTextureFactor], s.simple[kMAlphaTestEnable / 4], s.simple[kMAlphaFunc / 4],
+            s.simple[kMAlphaRef / 4], s.rs[kRsFogEnable], s.rs[kRsFogTableMode], s.rs[kRsLighting]);
+    for (int i = 0; i < 4; i++) {
+        const auto& t = s.tss[size_t(i)];
+        if (i && t[kTssColorOp] <= 1) break;  // (D3DTOP_DISABLE: the stages end here)
+        fprintf(cap_, " s%d c %X(%X,%X) a %X(%X,%X)", i, t[kTssColorOp], t[kTssColorArg1], t[kTssColorArg2], t[kTssAlphaOp], t[kTssAlphaArg1], t[kTssAlphaArg2]);
+    }
     CaptureTextures(s, stages);
 }
 
 // small draws: their inputs and constants; then ends the draw's line
 void D3D12Backend::EndDrawCapture(const State& s, const Assembled& a, uint32_t count, const DrawConstants& c) {
-    if (count <= kQuadVertices) CaptureInputs(s, a, c);
+    // [local change, The Suffering: Ties That Bind] (S2_CAP_INPUTS=<count>: the inputs and constants of larger draws too)
+    static const uint32_t most = std::getenv("S2_CAP_INPUTS") ? uint32_t(std::atoi(std::getenv("S2_CAP_INPUTS"))) : uint32_t(kQuadVertices);
+    if (count <= most) CaptureInputs(s, a, c);
     fputc('\n', cap_);
 }
 
@@ -2744,11 +2819,65 @@ D3D12_SRV_DIMENSION NullViewDimension(uint8_t kind) {
 // pixel centres sample such a quad from its first texel to half a texel short of its far edge; upscaled, the far
 // edge's last half texel is drawn too, and wrapped it blends in the opposite edge (thin dark lines on HUD sprites).
 // Clamped, it takes the edge texel instead, which a wrapped texture used once over 0..1 has there anyway.
-bool UnitTexcoords(const Assembled& a) {
+// [local change, The Suffering: Ties That Bind] ... and it is the coordinates the PIXELS get that must lie in 0..1, not
+// the numbers in the vertices. A vertex program may turn them round on the way (this title's programs put every
+// coordinate through a texture matrix, oT0.x = dot(v5, c4), oT0.y = dot(v5, c5)), and so may the fixed function's
+// texture transform. Until 2026-11-28 only the vertices were looked at. The screen of the theatre in 03b draws the
+// projector's picture with the matrix (-1 0 0 0) (0 -1 0 0): vertices 0..1, pixels -1..0, a wrapped texture drawn
+// mirrored on the console. Read as "clamp", every pixel took the picture's first texel, and the doctor was not on
+// the screen (the owner, 2026-11-28: "there was a projection where the doctor guy didnt show up"; captured frame:
+// the projector's target held him, the screen's draw sampled one texel of it). So: a program's coordinates are
+// worked out from its own instructions (TexRoutes: copies of inputs and dots with constants are followed, anything
+// else leaves the stage as the title set it), and a fixed-function stage with a transform or made-up coordinates
+// is left as the title set it.
+bool UnitTexcoords(const State& s, const Assembled& a) {
     constexpr float kLo = -1e-4f;
     constexpr float kHi = 1.0001f;
     constexpr uint32_t kSmallDrawVertices = 4096;  // most vertices a small draw has
     if (!a.vertices.empty() || !a.vertex_count || a.vertex_count > kSmallDrawVertices) return false;
+    static const bool as_before = std::getenv("S2_GPU_OLD_UNIT") != nullptr;  // tests: the vertices' own numbers, as before
+    if ((s.vs_handle & 1) && s.vs && !s.vs->program.empty() && !as_before) {
+        static std::unordered_map<uint64_t, TexRoute> routes;  // by program (the render thread alone comes here)
+        auto it = routes.find(s.vs->hash);
+        if (it == routes.end()) it = routes.emplace(s.vs->hash, TexRoutes(s.vs->program)).first;
+        const TexRoute& route = it->second;
+        if (!route.followed) return false;
+        // a float2 input as the program sees it: x y 0 1
+        auto input = [&](uint32_t reg, uint32_t v, float out[4]) {
+            const VertexElement& e = a.elements[reg & 15];
+            if (!(a.regs >> (reg & 15) & 1) || e.format != DXGI_FORMAT_R32G32_FLOAT) return false;
+            const VertexBuffer& vb = a.buffers[e.buffer];
+            if (!vb.src || !vb.stride || uint64_t(a.vertex_count) * vb.stride > vb.bytes) return false;
+            std::memcpy(out, vb.src + size_t(v) * vb.stride + e.offset, 8);
+            out[2] = 0, out[3] = 1;
+            return true;
+        };
+        bool any = false;
+        for (const auto& t : route.t) {
+            if (t[0].kind == TexRoute::kNone && t[1].kind == TexRoute::kNone) continue;
+            for (uint32_t v = 0; v < a.vertex_count; v++) {
+                for (const TexRoute::Lane& l : t) {
+                    if (l.kind == TexRoute::kNone) continue;  // (not written: 0)
+                    float in[4];
+                    if (!input(l.reg, v, in)) return false;
+                    float out = in[l.lane & 3];
+                    if (l.kind == TexRoute::kDot) {
+                        const auto& c = s.vsc[std::min<size_t>(l.constant, s.vsc.size() - 1)];
+                        out = in[0] * c[0] + in[1] * c[1] + in[2] * c[2] + in[3] * c[3];
+                    }
+                    if (!(out >= kLo && out <= kHi)) return false;
+                }
+            }
+            any = true;
+        }
+        return any;
+    }
+    if (!(s.vs_handle & 1) && !as_before) {
+        for (const auto& t : s.tss) {
+            if (t[kTssColorOp] <= 1) break;  // (D3DTOP_DISABLE: the stages end here)
+            if ((t[kTssTextureTransformFlags] & 0xFF) || (t[kTssTexCoordIndex] & 0xFFFF0000u)) return false;
+        }
+    }
     bool any = false;
     for (int r = 0; r < 16; r++) {
         const VertexElement& e = a.elements[size_t(r)];
@@ -2800,7 +2929,7 @@ void D3D12Backend::SetTextureViewsAndSamplers(const State& s, const Assembled& a
     uint32_t views = EnsureViewSet(stages);
     if (views != binds_.views) cl_->SetGraphicsRootDescriptorTable(2, Gpu(srv_heap_.Get(), views, srv_inc_));
     binds_.views = views;
-    uint32_t samplers = EnsureStageSamplers(s, stages, AnyStageWraps(s) && UnitTexcoords(a));
+    uint32_t samplers = EnsureStageSamplers(s, stages, AnyStageWraps(s) && UnitTexcoords(s, a));
     if (samplers != binds_.samplers) cl_->SetGraphicsRootDescriptorTable(3, Gpu(smp_heap_.Get(), samplers, smp_inc_));
     binds_.samplers = samplers;
 }
@@ -3336,6 +3465,18 @@ void D3D12Backend::FinishCapture(const Surface& front) {
         snprintf(name, sizeof(name), "tex_%08X", t.data);
         D3D12_RESOURCE_STATES st = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         CapSave({.res = t.res.Get(), .state = &st, .fmt = t.fmt, .w = t.w, .h = t.h}, name);
+        // [local change, The Suffering: Ties That Bind] (S2_CAP_RAW=1: and the bytes the title's memory holds for it
+        // at this moment, raw_<address>_f<format>_<levels>.bin: what the texture's memory says against the picture
+        // the renderer made of it. 2026-11-28: creatures drawn with a texture of green noise.)
+        static const bool raw = std::getenv("S2_CAP_RAW") != nullptr;
+        if (raw && t.bytes && t.bytes <= (16u << 20) && mem::IsCommitted(t.data) && mem::IsCommitted(t.data + t.bytes - 1)) {
+            char rname[64];
+            snprintf(rname, sizeof(rname), "raw_%08X_f%02X_%u.bin", t.data, t.guest_format, t.levels);
+            if (FILE* f = _wfopen((cap_dir_ / rname).c_str(), L"wb")) {
+                fwrite(kernel::HostPtr(t.data), 1, t.bytes, f);
+                fclose(f);
+            }
+        }
     }
     fclose(cap_);
     cap_ = nullptr;
@@ -3915,9 +4056,21 @@ bool D3D12Backend::TargetStale(uint32_t data) const {
 }
 
 // the CPU reads a surface the GPU drew: bring the pixels back
-void D3D12Backend::Sync(uint32_t data, uint32_t) {
+void D3D12Backend::Sync(uint32_t data, uint32_t what) {
     auto it = targets_.find(TargetMapKey(data, false));
     if (it == targets_.end() || !it->second.drawn || TargetStale(data)) return;
+    // [local change, The Suffering: Ties That Bind] Only into the surface the target was made for. A target stays in
+    // the list after the title has let go of it, and for eight frames it does not count as stale: a texture the
+    // title makes at that address in that time and locks to fill would have the old target's picture written over
+    // it, and over whatever follows it when it is the smaller of the two.
+    if (what && it->second.guest_format && what != SurfaceKey(it->second.guest_format, it->second.gw, it->second.gh)) {
+        static int said = 0;
+        if (said++ < 40)
+            LOGW("gpu: the game locks a resource at %08X that is not the render target made there (%u x %u, format %02X; the resource's key %08X): no read-back into it, "
+                 "the game has let go of that target",
+                 data, it->second.gw, it->second.gh, it->second.guest_format, what);
+        return;
+    }
     PerfScope perf_sync{g_perf.sync};
     g_perf.syncs++;
     if (diag::Perf()) {
@@ -3930,11 +4083,24 @@ void D3D12Backend::Sync(uint32_t data, uint32_t) {
     if (!src.res) return;
     std::vector<uint8_t> px;
     if (!ReadBack(src.res, t.gw, t.gh, px)) return;
-    // color targets are 32 bit linear in guest memory, the pitch rounds to 64 bytes
-    uint32_t pitch = GuestPitch(t.gw);
-    uint8_t* guest = static_cast<uint8_t*>(kernel::HostPtr(data));
-    for (uint32_t y = 0; y < t.gh; y++) std::memcpy(guest + size_t(y) * pitch, &px[size_t(y) * t.gw * 4], t.gw * 4);
-    t.read = std::move(px);
+    // [local change, The Suffering: Ties That Bind] into the surface as the title has it: its own format and order,
+    // and no byte past its end (EnsureTarget has why). The frame buffers are 32 bit in plain rows, the pitch rounded
+    // to 64 bytes, as before.
+    TextureDesc gd = GuestLayout(data, t.guest_format, t.guest_linear, t.guest_pitch, t.gw, t.gh);
+    bool written = WriteGuestSurface(gd, px.data(), t.gw * 4);
+    if (!written) {
+        static int said = 0;
+        if (said++ < 12)
+            LOGW("gpu: the picture of the render target at %08X (%u x %u, format %02X) is not written back to the game's memory: not a format that is", data, t.gw,
+                 t.gh, t.guest_format);
+    } else {
+        static std::unordered_set<uint32_t> told;
+        if (!PlainRows32(t.guest_format, t.guest_linear) && told.size() < 40 && told.insert(data).second)
+            LOGI("gpu: the render target at %08X (%u x %u, format %02X%s) is read back into the game's memory in its own format, %u bytes", data, t.gw, t.gh,
+                 t.guest_format, t.guest_linear ? ", plain rows" : "", LevelSize(gd, 0));
+    }
+    if (written && PlainRows32(t.guest_format, t.guest_linear)) t.read = std::move(px);
+    else t.read.clear();
     t.drawn = false;
     t.sig = MemSig(t.data, t.bytes);
 }
@@ -3974,9 +4140,8 @@ bool D3D12Backend::DeliverLate(uint32_t data) {
         // the last row is not padded to the pitch: a range to the end of the pitch fails to map
         D3D12_RANGE rr{0, size_t(l.row_pitch) * (l.gh - 1) + l.gw * 4};
         if (FAILED(l.rb[best]->Map(0, &rr, reinterpret_cast<void**>(&p)))) return false;
-        uint32_t pitch = GuestPitch(l.gw);
-        uint8_t* dst = static_cast<uint8_t*>(kernel::HostPtr(data));
-        for (uint32_t y = 0; y < l.gh; y++) std::memcpy(dst + size_t(y) * pitch, p + size_t(y) * l.row_pitch, l.gw * 4);
+        // [local change, The Suffering: Ties That Bind] in the surface's own format and size (Sync)
+        WriteGuestSurface(GuestLayout(data, l.guest_format, l.guest_linear, l.guest_pitch, l.gw, l.gh), p, l.row_pitch);
         D3D12_RANGE none{0, 0};
         l.rb[best]->Unmap(0, &none);
         l.delivered = l.fence[best];
@@ -4048,6 +4213,7 @@ void D3D12Backend::RecordLate(uint32_t data) {
         if (diag::Perf()) LOG_FIRST(16, "perf: late %08X ring reset, %ux%u -> %ux%u", data, l.gw, l.gh, t.gw, t.gh);
         ResetLate(l, t);
     }
+    l.guest_format = t.guest_format, l.guest_linear = t.guest_linear, l.guest_pitch = t.guest_pitch;  // [local change]
     // a copy for a later lock, unless the GPU is a whole ring behind
     uint32_t slot = l.next;
     if (l.fence[slot] > fence_->GetCompletedValue()) return;

@@ -46,6 +46,20 @@ PixelKey MakePixelKey(const State& s, const TexInfo tex[4]);
 std::string VertexProgramHlsl(const std::vector<uint32_t>& program, uint16_t regs, uint64_t decode = 0);
 // the program reads c-37, the viewport offset that carries the XDK's half pixel screen space offset
 bool ReadsViewportOffset(const std::vector<uint32_t>& program);
+// [local change, The Suffering: Ties That Bind] Where the texture coordinates a vertex program writes come from: for
+// the x and y of oT0 to oT3, a copy of a lane of a vertex input, the 4-lane dot of a vertex input with a constant
+// (a row of a texture matrix), or something this does not follow. The renderer works the coordinates of a small
+// draw out from it (D3D12Backend's UnitTexcoords): the vertices' own numbers are not what the pixels get when the
+// program turns them round.
+struct TexRoute {
+    enum : uint8_t { kNone, kCopy, kDot, kOther };
+    struct Lane {
+        uint8_t kind = kNone, reg = 0, lane = 0, constant = 0;  // reg: the v register; lane: of it (a copy); constant: c[] in hardware order (a dot)
+    };
+    Lane t[4][2];
+    bool followed = true;  // every lane the program writes is a copy or a dot, and no w is made up
+};
+TexRoute TexRoutes(const std::vector<uint32_t>& program);
 // fixed function vertex state a shader is built for
 struct FixedKey {
     uint32_t light = 0;    // bit 0 lighting, 1 specular, 2 local viewer, 3 normalize, then D3DMCS 2 bits each from bit 8:

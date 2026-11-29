@@ -852,13 +852,14 @@ bool InScene() {
     static const bool nohold = std::getenv("S2_TEST_NO_HOLD") != nullptr;  // tests: as before 2026-11-26
     if (held > 12 && !nohold) return g_scene_why = "the story holds Player 1 (he sits, or is walked along)", true;
     if (g_player && (kernel::R32(g_player + 0xBC) & 0x400000)) return false;
-    // Player 1 in an enemy's grip is not a scene either (the owner, 2026-11-28: "if player 1 is grabbed, player 2
-    // cant move"): the grab moves the camera like a sequence does, and Player 2 lost his view and his controls while
-    // he could have helped. Player 1's states HeadGrab (33) and BodySlam (38), bits 1 and 6 of +0xC0, and Hit
-    // Reacting (16) mark it; a story scene holds him in Controlled (11) alone.
-    if (g_player && mem::Spans(g_player, 0xC4) && ((kernel::R32(g_player + 0xC0) & 0x42) || (kernel::R32(g_player + 0xBC) & 0x10000))) {
+    // Player 1 with a Mainliner on him is not a scene either: he is in Controlled (11), as in a story scene, but the
+    // mark at +0xA8 says who has him ("a creature that takes over the controls", below), and Player 2 has to be
+    // able to come and help. (Version 71 had "Player 1 in the states HeadGrab, BodySlam or HitReacting" here, a guess
+    // at the same thing from the states' names: those are his own head-holding when he cannot change form, the
+    // creature form's second attack, and a flinch. None is an enemy's hold; the rule is gone.)
+    if (g_player && mem::Spans(g_player, 0xAC) && (kernel::R32(g_player + 0xA8) & 0x10000000)) {
         static uint64_t said = 0;
-        if (g_frames - said > 600) said = g_frames, LOGI("coop: Player 1 is held by an enemy (states %08X %02X): not a scene, Player 2 plays on", kernel::R32(g_player + 0xBC), kernel::R32(g_player + 0xC0) & 0x7F);
+        if (g_frames - said > 600) said = g_frames, LOGI("coop: a Mainliner has Player 1 (states %08X %02X): not a scene, Player 2 plays on", kernel::R32(g_player + 0xBC), kernel::R32(g_player + 0xC0) & 0x7F);
         return false;
     }
     if (mode != 3 && mode != 0) return g_scene_why = "the camera is neither following nor the Player's own", true;
@@ -1403,13 +1404,14 @@ void HitsSecond();  // (below: who hurt whom, a line a second)
 namespace game_menu { void PauseTitle(X86Context& ctx, int pauser); }
 namespace game_coop {
 void TestExit(X86Context& ctx);
-void TestCensus();
+void TestCensus(X86Context& ctx);
 void TestMeter(X86Context& ctx);
 void TestCall(X86Context& ctx);
 void TestBody();
 void TestSound(X86Context& ctx);
 void TestSounds(X86Context& ctx);
 void TestGoto(X86Context& ctx);
+void TestHold(X86Context& ctx);
 
 // The game's own extra view camera (a security monitor's, or the one an effect looks through) has to be the second
 // in the view's list: the engine looks for it there, by number, in two places (0x1C2246 takes its texture for the
@@ -2220,6 +2222,18 @@ void DetailFrame(X86Context& ctx) {
                     LOGR("mark: Player %d's view: %u draws (%u with fog); fog %s colour %08X from %.1f to %.1f, ambient %08X, lights %X; target %u x %u",
                          i + 1, d.draws, d.fogged, d.fog_on ? "on" : "off", d.fog_color, fs, fe, d.ambient, d.lights, d.vw, d.vh);
                 }
+                // ... and the view's own list of cameras (the players', and any the game has added: a monitor's, a
+                // projector's, the one an effect looks through): which is which decides what is drawn where
+                uint32_t view = kernel::R32(kViewPointer);
+                uint32_t cameras = view ? kernel::R32(view + kViewCameras) : 0, count = view ? kernel::R32(view + kViewCount) : 0;
+                for (uint32_t i = 0; cameras && i < count && i < 8; i++) {
+                    uint32_t cam = cameras + i * kViewCameraBytes;
+                    if (!mem::Spans(cam, kViewCameraBytes)) break;
+                    LOGR("mark: view camera %u of %u%s: camera object %08X, texture %08X, rectangle %d %d, %d x %d, distance %.4f (its own %.4f), first words %08X %08X %08X", i + 1, count,
+                         i == kernel::R32(view + kViewCurrent) ? " (the current one)" : "", kernel::R32(cam + kVcObject), kernel::R32(cam + kVcTexture),
+                         int32_t(kernel::R32(cam + 0x29C)), int32_t(kernel::R32(cam + 0x2A0)), int32_t(kernel::R32(cam + 0x2A4)), int32_t(kernel::R32(cam + 0x2A8)),
+                         ReadF(cam + 0x280), ReadF(cam + 0x274), kernel::R32(cam), kernel::R32(cam + 8), kernel::R32(cam + 0xC));
+                }
             }
             game_detail::Line("mark %u %s", n, why.c_str());
         }
@@ -2324,7 +2338,7 @@ void DetailFrame(X86Context& ctx) {
                           "(changes when any changes), target size | d2 = the same for Player 2's view (- in frames it was not drawn) | s = the screen "
                           "flashes (pictures over the whole screen, the red one after an innocent is killed among them): how many, then of up to three "
                           "of them: strength, colour, texture (0 none), class of the object that owns it (P1 or P2: that Player's own, the flash when he is "
-                          "hurt, drawn for him only) | t = the flashlights, Player 1's then "
+                          "hurt, drawn for him only) | z = how far each view is zoomed, Player 1's then Player 2's: the distance at which its picture is 0.625 wide (a larger number is a narrower look) | t = the flashlights, Player 1's then "
                           "Player 2's: flags (1 on, 2 the battery is giving out, 4 the battery is dead) and charge in seconds (- he has none)");
     }
     char line[1200];
@@ -2391,6 +2405,13 @@ void DetailFrame(X86Context& ctx) {
             }
         }
         owners_before.swap(owners);
+    }
+    {   // the views' zoom (the view cameras' distance at +0x280): Player 1's view, then Player 2's
+        uint32_t view = kernel::R32(kViewPointer), cameras = view ? kernel::R32(view + kViewCameras) : 0, second_view = second ? ViewCamera2() : 0;
+        if (cameras && mem::Spans(cameras, 0x284)) n += std::snprintf(line + n, sizeof line - size_t(n), " | z %.4f", ReadF(cameras + 0x280));
+        else n += std::snprintf(line + n, sizeof line - size_t(n), " | z -");
+        if (second_view && mem::Spans(second_view, 0x284)) n += std::snprintf(line + n, sizeof line - size_t(n), " %.4f", ReadF(second_view + 0x280));
+        else n += std::snprintf(line + n, sizeof line - size_t(n), " -");
     }
     {   // the flashlights: each player's, its flags (1 on, 2 its battery is giving out, 4 the battery is dead) and charge
         n += std::snprintf(line + n, sizeof line - size_t(n), " | t");
@@ -2469,6 +2490,45 @@ bool RecordGuarded(void (*part)(X86Context&), X86Context& ctx) {
     }
 }
 
+// ---- Both players' ammunition never runs out (the owner, 2026-11-28: "can u give player 2 infinite ammo", then
+// "give player 1 unlmitied ammo too"): the rounds in the gun in a player's hands (Player +0x140) are kept at what
+// its clip holds (0x17400; 0 for a melee weapon) every frame, so he never reloads and never takes from what he
+// carries. (A creature form, state bits 0xC0000, has no gun.)
+// Only for a Player who is in the level now: this runs right after Session has found the players again in the object
+// manager's list, and looks at each once more. (Versions 71 to 73 did it at the top of Frame with the Player of the
+// frame before. At a level's exit that one has just been freed with his level: 0x17400 went through the weapon a dead
+// Player names and the game stopped in the first frames of the loading screen, 0x17461 reading object +0xE4. Found
+// 2026-11-28 in a test with one player going from 03a into 03b; with two players the same read happened to land in
+// memory that was still there.)
+void FillGunsNow(X86Context& ctx) {
+    const uint32_t players[2] = {g_player, g_second}, bodies[2] = {g_player_object, g_second_object};
+    for (int i = 0; i < 2; i++) {
+        uint32_t who = players[i], body = bodies[i];
+        if (!who || !body || !IsPlayerObject(body) || kernel::R32(body + kClassObject) != who || int32_t(kernel::R32(body + 8)) < 0) continue;
+        if (!mem::Spans(who, 0x540) || (kernel::R32(who + 0xBC) & 0xC0000)) continue;
+        uint32_t ecx = ctx.ecx, eax = ctx.eax;
+        ctx.ecx = who;
+        int clip = int(kernel::CallGuest(ctx, 0x17400, {}));
+        ctx.ecx = ecx, ctx.eax = eax;
+        int rounds = int(kernel::R32(who + 0x140));
+        if (clip > 0 && clip < 1000 && rounds < clip) {
+            kernel::W32(who + 0x140, uint32_t(clip));
+            static int said = 0;
+            if (said < 5) said++, LOGI("ammo: Player %d's gun filled again (%d of %d), infinite ammunition", i + 1, rounds, clip);
+        }
+    }
+}
+void FillGuns(X86Context& ctx) {
+    // (not while no level runs: the object manager's state bit 2)
+    if (!(kernel::R32(kObjectManager + kManagerState) & 2)) return;
+    X86Context before = ctx;
+    if (!RecordGuarded(FillGunsNow, ctx)) {
+        ctx = before;
+        static int said = 0;
+        if (said < 20) said++, LOGR("ammo: frame %llu: a player's gun could not be looked at (a bad read): left as it is", (unsigned long long)g_frames);
+    }
+}
+
 void Frame(X86Context& ctx) {
     static const uint64_t spawn_at = [] {
         const char* v = std::getenv("S2_COOP_SPAWN");
@@ -2486,23 +2546,8 @@ void Frame(X86Context& ctx) {
             if (said < 20) said++, LOGR("record: frame %llu's line was left out after a bad read", (unsigned long long)g_frames);
         }
     }
-    // ---- Both players' ammunition never runs out (the owner, 2026-11-28: "can u give player 2 infinite ammo", then
-    // "give player 1 unlmitied ammo too"): the rounds in the gun in a player's hands (Player +0x140) are kept at what
-    // its clip holds (0x17400; 0 for a melee weapon) every frame, so he never reloads and never takes from what he
-    // carries. (A creature form, state bits 0xC0000, has no gun.)
-    for (uint32_t who : {g_player, g_second}) {
-        if (!who || !mem::Spans(who, 0x540) || (kernel::R32(who + 0xBC) & 0xC0000)) continue;
-        uint32_t ecx = ctx.ecx, eax = ctx.eax;
-        ctx.ecx = who;
-        int clip = int(kernel::CallGuest(ctx, 0x17400, {}));
-        ctx.ecx = ecx, ctx.eax = eax;
-        int rounds = int(kernel::R32(who + 0x140));
-        if (clip > 0 && clip < 1000 && rounds < clip) {
-            kernel::W32(who + 0x140, uint32_t(clip));
-            static int said = 0;
-            if (said < 5) said++, LOGI("ammo: Player %d's gun filled again (%d of %d), infinite ammunition", who == g_second ? 2 : 1, rounds, clip);
-        }
-    }
+    // (Both players' ammunition never runs out: below, after Session has found the players again. Until 2026-11-28 it
+    // stood here and called the game with the Player of the frame before: FillGuns.)
     {   // tests: S2_FP_PROBE=<frame>: Player 1's model, its resource and his skeleton at that frame and 180 frames later
         // (a script goes into first person in between): what the first-person model shares with the body
         static const uint64_t probe = std::getenv("S2_FP_PROBE") ? uint64_t(std::atoll(std::getenv("S2_FP_PROBE"))) : 0;
@@ -2555,6 +2600,7 @@ void Frame(X86Context& ctx) {
     bool test_on = (forced || (spawn_at && g_frames + 61 >= spawn_at)) && !(off_at && g_frames >= off_at);
     g_wanted = test_on || g_mode_setting == 1;
     Session(ctx, g_wanted);
+    FillGuns(ctx);
     // tests: S2_TEST_GOD=1: nothing hurts Player 1 (the game's own mark, +0x1E of anything with health), for long
     // scripted runs into a level
     static const bool god = std::getenv("S2_TEST_GOD") != nullptr;
@@ -2566,7 +2612,7 @@ void Frame(X86Context& ctx) {
     TestSpot(ctx);
     TestFace(ctx);
     TestExit(ctx);
-    TestCensus();
+    TestCensus(ctx);
     Flashlights();
     TestMeter(ctx);
     TestCall(ctx);
@@ -2621,6 +2667,7 @@ void Frame(X86Context& ctx) {
         }
     }
     TestGoto(ctx);
+    TestHold(ctx);
     TestClasses(ctx);
     HitsSecond();
     OrderViews();
@@ -2914,9 +2961,15 @@ void Frame(X86Context& ctx) {
         char two[96] = "";
         if (g_second && mem::Spans(g_second, 0x490))
             std::snprintf(two, sizeof two, "; Player 2 %08X %08X meter %.0f", kernel::R32(g_second + 0xB0), kernel::R32(g_second + 0xBC), ReadF(g_second + 0x48A));
-        LOGI("state: Player 1 %08X %08X %02X meter %.0f morality %.0f%s; %u view cameras, %s", kernel::R32(g_player + 0xB0), kernel::R32(g_player + 0xBC), kernel::R32(g_player + 0xC0) & 0x7F,
+        // (and how far each view is zoomed: the view camera's distance at +0x280, at which the picture is 0.625 wide. The
+        // owner, 2026-11-28: "after some cutscenes, player 1's camera gets zoomed in", and the record had no number for it.)
+        uint32_t cameras = view ? kernel::R32(view + kViewCameras) : 0, second_view = ViewCamera2();
+        char zoom[64] = "";
+        if (cameras && mem::Spans(cameras, 0x284))
+            std::snprintf(zoom, sizeof zoom, "; zoom %.4f %.4f", ReadF(cameras + 0x280), second_view && mem::Spans(second_view, 0x284) ? ReadF(second_view + 0x280) : 0.0f);
+        LOGI("state: Player 1 %08X %08X %02X meter %.0f morality %.0f%s; %u view cameras, %s%s", kernel::R32(g_player + 0xB0), kernel::R32(g_player + 0xBC), kernel::R32(g_player + 0xC0) & 0x7F,
              ReadF(g_player + 0x48A), ReadF(g_player + 0x482), two, view ? kernel::R32(view + kViewCount) : 0,
-             g_one_view ? "one view" : g_second_object ? "split" : "alone");
+             g_one_view ? "one view" : g_second_object ? "split" : "alone", zoom);
     }
     if (g_frames % 60 == 0 && !g_second_object && g_player_object && g_player && InLevel()) {  // (alone: one line a second too)
         LOGI("coop: player 1 at %.2f %.2f %.2f facing %.0f health %.0f, alone", ReadF(g_player_object + kPosition), ReadF(g_player_object + kPosition + 4),
@@ -3106,8 +3159,32 @@ X86_FUNC(sub_00025480) {
         }
         game_coop::MirrorStates(ctx, which);
     }
+    uint32_t self = ctx.ecx;
     __imp__sub_00025480(ctx, base);
     game_coop::g_running = before;
+    // No crosshair in a scene (the owner, 2026-11-28: "crosshairs in cutscenes"). Each Player has three aiming marks
+    // of his own on the HUD (the parts at +0x7D4, +0x7D8 and +0x7DC, made with the weapon he takes in hand), and this
+    // method shows one of them every frame, or none (0x25625 to 0x2571F): none when the game's Camera is not in its
+    // following mode, which is how a scene takes Player 1's crosshair away. While Player 2's method runs, "the game's
+    // Camera" is his own (AsSecond), and that one goes on following him through a scene: his mark stayed up, and with
+    // the picture one view it lay in the middle of the scene. (Version 71 took Player 2 out of the list of players
+    // while the 2D was drawn; the mark is not chosen there, and it stayed. Seen again 2026-11-28 in the theatre scene
+    // of 03b: in every picture with two players, in none with one.) His marks are put away as the method itself puts
+    // them away (each part's method +0x7C).
+    if (game_coop::g_second && self == game_coop::g_second && game_coop::g_one_view && mem::Spans(self, 0x7E0)) {
+        uint32_t eax = ctx.eax, ecx = ctx.ecx;
+        for (uint32_t at : {0x7D4u, 0x7D8u, 0x7DCu}) {
+            uint32_t part = kernel::R32(self + at);
+            if (!part || !mem::Spans(part, 4)) continue;
+            uint32_t methods = kernel::R32(part);
+            if (!methods || !mem::Spans(methods, 0x80)) continue;
+            ctx.ecx = part;
+            kernel::CallGuest(ctx, kernel::R32(methods + 0x7C), {});
+        }
+        ctx.eax = eax, ctx.ecx = ecx;
+        static bool said = false;
+        if (!said) said = true, LOGI("coop: a scene: Player 2's aiming marks are put away while it lasts (his own Camera still follows him)");
+    }
 }
 // Detect: the Player finds what he touches and what he stands on. (Player 2 has to run it: without it he fell
 // through the floor after a jump. What he may not touch is refused where touches are delivered, see RefuseTouch.)
@@ -3139,12 +3216,113 @@ X86_FUNC(sub_0017F130) {
     game_coop::SwapStick();
     game_coop::g_stick2_updating = false;
 }
+// ---- a creature that takes over the controls -------------------------------------------------------------------------
+// A Mainliner that lands on a player holds him: its routines 0x62800, 0x62D20 and 0x63700 put the Player it jumped on
+// into Controlled, set bit 0x10000000 of his +0xA8, and lock his controls for an input user the Mainliner carries in
+// itself (its class object +0x54E, method table 0x343BA4, controller 0; 0x1B640 locks the Player's actions for it).
+// The held player shakes it off with the button of action 0x3F0, which the Mainliner asks its own user about
+// (0x5EFF0). 0x62710 lets go: Controlled ends, the bit is cleared, the locks are released (0x1A0DB0).
+// Two things in this belong to a game with one player. A lock is on a control, not on a controller (0x1A06B0 looks
+// for the newest lock on the control, whichever controller is asked about), and the Mainliner's user names controller
+// 0. With the co-op rule "Player 2 may use a control whenever Player 1 may" every lock was both players': a Mainliner
+// on either of them stopped both, and only controller 1's button shook it off, whoever it had. The owner, 2026-11-28:
+// "if player 1 is grabbed, player 2 cant move". His session 31 has it at 332.4 s: the Mainliner has Player 2, the
+// screen stays split, Player 1's stick does nothing for three and a half seconds while he presses A eleven times.
+// (Version 71 answered with a rule in the scene test, from the names of three Player states; no scene was involved,
+// and the states were not an enemy's hold: see InScene.)
+// Now a Mainliner's locks are the locks of the player it has, and its user asks that player's controller.
+namespace game_coop {
+constexpr uint32_t kHeldMark = 0x10000000;     // Player +0xA8: a Mainliner has him
+constexpr uint32_t kMainlinerUser = 0x343BA4;  // the method table of the input user a Mainliner carries
+bool Held(uint32_t player) { return player && mem::Spans(player, 0xAC) && (kernel::R32(player + 0xA8) & kHeldMark); }
+// Which player the Mainliner with this input user has, 0 or 1; -1 when the user is not a Mainliner's or it has nobody.
+int HeldBy(uint32_t user) {
+    static const bool old = std::getenv("S2_COOP_OLD_HOLD") != nullptr;  // tests: as up to version 73
+    if (old) return -1;
+    if (!g_second || !g_player || user < 0x10000 || !mem::Spans(user, 8) || kernel::R32(user) != kMainlinerUser) return -1;
+    bool one = Held(g_player), two = Held(g_second);
+    if (one != two) return two ? 1 : 0;
+    if (!one) return -1;
+    // (each player has a Mainliner on him: this one has the player it is on)
+    uint32_t ai = user - 0x54E, object = mem::Spans(ai, 8) ? kernel::R32(ai + 4) : 0;
+    if (object < 0x10000 || !mem::Spans(object, 0x110) || !g_player_object || !g_second_object) return 0;
+    float d1 = 0, d2 = 0;
+    for (int i = 0; i < 3; i++) {
+        float at = ReadF(object + kPosition + i * 4), a = ReadF(g_player_object + kPosition + i * 4) - at, b = ReadF(g_second_object + kPosition + i * 4) - at;
+        d1 += a * a, d2 += b * b;
+    }
+    return d2 < d1 ? 1 : 0;
+}
+// While a Mainliner's user is asked about a button it names the controller of the player the Mainliner has.
+struct HoldersController {
+    uint32_t user = 0, was = 0;
+    explicit HoldersController(uint32_t asked) {
+        int held = HeldBy(asked);
+        if (held < 0) return;
+        user = asked, was = kernel::R32(asked + 4);
+        kernel::W32(asked + 4, uint32_t(held));
+        static int said[2] = {0, 0};
+        if (said[held]++ < 3) LOGI("coop: a Mainliner has Player %d: it asks controller %d about its buttons, and holds his controls alone", held + 1, held + 1);
+    }
+    ~HoldersController() {
+        if (user) kernel::W32(user + 4, was);
+    }
+};
+// The lock check while a Mainliner has one of the players: its locks are on the controls of that player's
+// controller. Whoever asks for the other controller (the other Player's own input user, the walk stick 0x3932F8 while
+// it is his, his Camera) is answered as if they were not there: the newest lock on the control that is his to mind
+// decides, as in the game's own check. True when the answer was given here.
+// (First written for the two Players' own users alone: the walk stick is an input user of its own, and the player who
+// was not held still stood still. Run audit_hold_a.)
+bool LockAnswered(X86Context& ctx, uint32_t manager, uint32_t binding, uint32_t user, uint32_t exact) {
+    if (!g_second || !g_player || exact || !mem::Spans(binding, 12)) return false;
+    if (!Held(g_player) && !Held(g_second)) return false;
+    if (user < 0x10000 || !mem::Spans(user, 8) || kernel::R32(user) == kMainlinerUser) return false;
+    uint32_t asker = kernel::R32(user + 4);  // the controller this user reads
+    // (the game compares the lock's owner with the user that asks; Player 2 asks as Player 1, see the hook below)
+    uint32_t as = user == g_second + kUser ? g_player + kUser : user;
+    uint32_t list = kernel::R32(manager + 0x30), count = kernel::R32(manager + 0x38);
+    if (!list || !count || count > 4096 || !mem::Spans(list, count * 16)) return false;
+    uint32_t kind = kernel::R32(binding + 4), control = kernel::R32(binding + 8);
+    bool passed = false;
+    for (uint32_t i = count; i-- > 0;) {
+        uint32_t entry = list + i * 16;
+        if (kernel::R32(entry + 4) != kind || kernel::R32(entry + 8) != control) continue;
+        uint32_t owner = kernel::R32(entry);
+        int held = HeldBy(owner);
+        if (held >= 0 && uint32_t(held) != asker) {
+            passed = true;  // a Mainliner's, and it has the player with the other controller
+            continue;
+        }
+        if (!passed) return false;  // the newest lock is his to mind: the game's own check answers
+        kernel::Return(ctx, owner != as ? 1 : 0, 3);
+        return true;
+    }
+    if (!passed) return false;
+    kernel::Return(ctx, 0, 3);  // (no other lock on it)
+    return true;
+}
+}  // namespace game_coop
+
 // The game asks a controller about an action through two routines of the input system ([0x384BC8]): 0x1A09C0 (the
 // Player's input user part, the action's number, how: "was it pressed") and 0x1A0790 (the same, for a value). The
 // controller is the one the user part names (+4: 0 the first, 1 the second). A stand-in body's names one that is not
 // there, so every answer is "no"; for the actions it does with its owner (DoubleAction) the question is put to its
 // owner's controller instead.
-#define COOP_ASKED(addr)                                                                                                      X86_EXTERN_FUNC(__imp__sub_##addr);                                                                                       X86_FUNC(sub_##addr) {                                                                                                        game_coop::Asked(ctx, 0x##addr);                                                                                          uint32_t user = kernel::R32(ctx.esp + 4), action = kernel::R32(ctx.esp + 8), how = kernel::R32(ctx.esp + 12);             int owner = game_coop::DoubleAction(user, action);                                                                        if (owner >= 0) kernel::W32(user + 4, uint32_t(owner));                                                                   __imp__sub_##addr(ctx, base);                                                                                             if (owner >= 0) kernel::W32(user + 4, 3);                                                                                 game_coop::Answered(ctx, 0x##addr, user, action, how);                                                                }
+#define COOP_ASKED(addr)                                                                                                   \
+    X86_EXTERN_FUNC(__imp__sub_##addr);                                                                                    \
+    X86_FUNC(sub_##addr) {                                                                                                 \
+        game_coop::Asked(ctx, 0x##addr);                                                                                   \
+        uint32_t user = kernel::R32(ctx.esp + 4), action = kernel::R32(ctx.esp + 8), how = kernel::R32(ctx.esp + 12);      \
+        int owner = game_coop::DoubleAction(user, action);                                                                 \
+        if (owner >= 0) kernel::W32(user + 4, uint32_t(owner));                                                            \
+        {                                                                                                                  \
+            game_coop::HoldersController holder(user); /* ("a creature that takes over the controls", above) */            \
+            __imp__sub_##addr(ctx, base);                                                                                  \
+        }                                                                                                                  \
+        if (owner >= 0) kernel::W32(user + 4, 3);                                                                          \
+        game_coop::Answered(ctx, 0x##addr, user, action, how);                                                             \
+    }
 COOP_ASKED(001A0790)
 COOP_ASKED(001A09C0)
 X86_EXTERN_FUNC(__imp__sub_0001B0D0);
@@ -3192,6 +3370,9 @@ X86_EXTERN_FUNC(__imp__sub_001A06B0);
 X86_FUNC(sub_001A06B0) {
     uint32_t user = kernel::R32(ctx.esp + 8);
     game_coop::g_manager = ctx.ecx;
+    // ... but a Mainliner's locks are the locks of the player it has, not the other one's ("a creature that takes
+    // over the controls", above)
+    if (game_coop::LockAnswered(ctx, ctx.ecx, kernel::R32(ctx.esp + 4), user, kernel::R32(ctx.esp + 12))) return;
     // Player 2 may use a control whenever Player 1 may
     if (game_coop::g_second && user == game_coop::g_second + game_coop::kUser) kernel::W32(ctx.esp + 8, game_coop::g_player + game_coop::kUser);
     __imp__sub_001A06B0(ctx, base);
@@ -3434,23 +3615,65 @@ X86_FUNC(sub_0022B560) {
     game_coop::g_layer_inside = false;
 }
 
+// A Player's own pieces of the menu system's layer: his aiming marks (+0x7D4, +0x7D8, +0x7DC: 0x1DE10 makes them), the
+// prompt for what he can pick up and his other prompts (+0x7CC, +0x7D0, +0x7E4, +0x7F0: 0x1DF00 hides those) and the
+// notice that names the weapon he has just taken in hand (+0x7F8: 0x16320). Each is a screen of the manager
+// [0x391D64], drawn when its state (+0x24) is above 2 (0x13C640). The layer is drawn once for each player's half
+// with every screen in it, so each player's pieces showed in both halves: "Hold Y to pick up" on the screen of the
+// player who was nowhere near the thing, and Player 2's "Colt 1911" on Player 1's (seen in the audit of
+// 2026-11-28, runs audit_melee_box1 and audit_pick1; the first also noted by the earlier work on 2026-11-28).
+// While a half's layer is drawn, the other player's pieces are out of it.
+namespace game_coop {
+struct OthersPieces {
+    uint32_t piece[8] = {}, state[8] = {};  // (found by looking through the Player for the manager's screens: +0x700 to +0x8A0)
+    int n = 0;
+    explicit OthersPieces(uint32_t manager, uint32_t other) {
+        static const bool off = std::getenv("S2_COOP_ALL_PIECES") != nullptr;  // tests: as up to version 73
+        if (off || !other || !mem::Spans(other, 0x8A4) || !manager || !mem::Spans(manager, 0x5C)) return;
+        uint32_t screens = kernel::R32(manager + 0x50), count = kernel::R32(manager + 0x58);
+        if (!screens || count > 256 || !mem::Spans(screens, count * 4)) return;
+        uint32_t mine = other == g_second ? g_player : g_second;
+        for (uint32_t at = 0x700; at < 0x8A0 && n < 8; at += 2) {
+            uint32_t p = kernel::R32(other + at);
+            if (p < 0x10000 || (p & 3) || !mem::Spans(p, 0x28)) continue;
+            bool listed = false;  // (only what the manager has among its screens: nothing else is touched)
+            for (uint32_t i = 0; i < count && !listed; i++) listed = kernel::R32(screens + i * 4) == p;
+            if (!listed) continue;
+            // (... and not one the two players share)
+            bool shared = false;
+            for (uint32_t m = 0x700; mine && mem::Spans(mine, 0x8A4) && m < 0x8A0 && !shared; m += 2) shared = kernel::R32(mine + m) == p;
+            if (shared) continue;
+            uint32_t now = kernel::R32(p + 0x24);
+            {   // (each piece as it is first seen, and again when its state or its place in the manager changes)
+                static std::map<uint64_t, uint32_t> seen;
+                uint64_t key = (uint64_t(other == g_second ? 2 : 1) << 60) | (uint64_t(at) << 32) | p;
+                uint32_t what = now | (listed ? 0x80000000u : 0);
+                auto it = seen.find(key);
+                if ((it == seen.end() || it->second != what) && seen.size() < 400) {
+                    seen[key] = what;
+                    LOGI("coop: Player %d's piece of the 2D at +%X: screen %08X (methods %08X), state %u, %s", other == g_second ? 2 : 1, at, p, kernel::R32(p), now,
+                         listed ? "one of the manager's screens" : "not among the manager's screens");
+                }
+            }
+            if (!listed || now <= 2) continue;
+            piece[n] = p, state[n] = now, n++;
+            kernel::W32(p + 0x24, 2);
+        }
+    }
+    ~OthersPieces() {
+        for (int i = 0; i < n; i++) kernel::W32(piece[i] + 0x24, state[i]);
+    }
+};
+}  // namespace game_coop
+
 X86_EXTERN_FUNC(__imp__sub_0016C980);
 X86_FUNC(sub_0016C980) {
     uint32_t manager = kernel::R32(0x391D64);
     if (game_coop::g_layer_inside || !manager || !game_coop::TwoLayers()) {
-        // In a scene (one view, Player 1 held by the story) the game leaves its crosshair out because "the player"
-        // cannot aim; with Player 2 in the list of players it drew one (the owner, 2026-11-28: "crosshairs in
-        // cutscenes"). For the 2D of a scene the list holds Player 1 alone.
-        uint32_t list_count = game_coop::kObjectManager + 0x12C, count = 0;
-        bool alone = game_coop::g_one_view && game_coop::g_second_object && !game_coop::g_layer_inside;
-        if (alone) {
-            count = kernel::R32(list_count);
-            uint32_t list = kernel::R32(game_coop::kObjectManager + 0x124);
-            if (count >= 2 && list && kernel::R32(list) == game_coop::g_player_object) kernel::W32(list_count, 1);
-            else alone = false;
-        }
+        // (The crosshair of a scene: version 71 drew a scene's 2D with Player 1 alone in the list of players, on the
+        // guess that the list decides it. It does not, the crosshair stayed, and that is taken out again: Player 2's
+        // own aiming marks are put away where they are shown, the hook of 0x25480.)
         __imp__sub_0016C980(ctx, base);
-        if (alone) kernel::W32(list_count, count);
         return;
     }
     // The function as the game has it, with its drawing done twice: once a frame the menu manager's own turn
@@ -3464,6 +3687,7 @@ X86_FUNC(sub_0016C980) {
         uint32_t draw = kernel::R32(kernel::R32(manager) + 0x20);
         {
             game_coop::Layer first(1);
+            game_coop::OthersPieces out(manager, game_coop::g_second);
             ctx.ecx = manager;
             kernel::CallGuest(ctx, draw, {});
         }
@@ -3471,6 +3695,7 @@ X86_FUNC(sub_0016C980) {
         {
             game_coop::AsSecond as(game_coop::g_second);
             game_coop::Layer second(2);
+            game_coop::OthersPieces out(manager, game_coop::g_player);
             ctx.ecx = manager;
             kernel::CallGuest(ctx, draw, {});
         }
@@ -4155,12 +4380,34 @@ void UseAnswer(X86Context& ctx, uint32_t self, uint32_t user, uint32_t answer) {
 // body sends none: while it is "the player" (AsDouble: its own Run, being handed its weapon, taking it in hand) the
 // event is dropped. Why: with the stand-in taking its owner's weapon in hand, "Colt 1911" slid across Player 1's
 // screen for two seconds each time a player went into first person (runs dbl24 to dbl49).
+// Player 2's "a weapon is in his hand" (0x186A7) is not sent either: the events go to the HUD, and the HUD is Player
+// 1's (Player 2's bars and numbers are the runtime's own). Each time Player 2 changed weapons or picked one up, Player
+// 1's ammunition counter slid away and came back with the name of Player 1's own weapon, "Colt 1911", as if he had
+// just drawn it (seen in the audit of 2026-11-28, runs audit_melee_box1 and audit_pieces1).
+namespace game_coop {
+int g_second_hand = 0;  // a weapon is coming into Player 2's hand (0x13A00, 0x18020)
+struct SecondHand {
+    bool on;
+    explicit SecondHand(uint32_t player) : on(g_second && player == g_second) {
+        if (on) g_second_hand++;
+    }
+    ~SecondHand() {
+        if (on) g_second_hand--;
+    }
+};
+}  // namespace game_coop
 X86_EXTERN_FUNC(__imp__sub_001A1E40);
 X86_FUNC(sub_001A1E40) {
     static const bool keep = std::getenv("S2_COOP_DOUBLE_EVENTS") != nullptr;  // tests: its events go out
     if (game_coop::g_double_scope > 0 && !keep) {
         static int said = 0;
         if (said < 8) said++, LOGI("coop: an event of the stand-in body's (%X) is not sent", kernel::R32(ctx.esp + 4));
+        kernel::Return(ctx, 0, 1);
+        return;
+    }
+    if (game_coop::g_second_hand > 0 && kernel::R32(ctx.esp + 4) == 0x186A7 && !keep) {
+        static int said = 0;
+        if (said < 3) said++, LOGI("coop: Player 2 takes a weapon in hand: the event for the HUD (186A7) is not sent, the HUD is Player 1's");
         kernel::Return(ctx, 0, 1);
         return;
     }
@@ -4173,11 +4420,13 @@ X86_FUNC(sub_001A1E40) {
 X86_EXTERN_FUNC(__imp__sub_00013A00);
 X86_FUNC(sub_00013A00) {
     game_coop::AsDouble dbl(ctx.ecx);
+    game_coop::SecondHand hand(ctx.ecx);
     __imp__sub_00013A00(ctx, base);
 }
 X86_EXTERN_FUNC(__imp__sub_00018020);
 X86_FUNC(sub_00018020) {
     game_coop::AsDouble dbl(ctx.ecx);
+    game_coop::SecondHand hand(ctx.ecx);
     __imp__sub_00018020(ctx, base);
 }
 // The weapon a Player takes in hand brings three HUD parts with it (0x1DE10, this = Player: made from the weapon's
@@ -4396,7 +4645,7 @@ void EachObject(F&& f) {
     }
 }
 
-void TestCensus() {
+void TestCensus(X86Context& ctx) {
     static const char* v = std::getenv("S2_TEST_CENSUS");
     if (!v || !g_player_object || g_frames != uint64_t(std::atoll(v))) return;
     std::map<uint32_t, std::pair<int, uint32_t>> seen;
@@ -4411,9 +4660,29 @@ void TestCensus() {
         EachObject([&](uint32_t object) {
             if (ClassOf(object) != want || n > 80) return;
             uint32_t self = kernel::R32(object + kClassObject);
-            LOGR("census: %08X #%d at %.1f %.1f %.1f, object flags %08X, its own flags (+0x46) %08X", want, n++, ReadF(object + kPosition), ReadF(object + kPosition + 4),
-                 ReadF(object + kPosition + 8), kernel::R32(object + 8), self && mem::Spans(self, 0x4C) ? kernel::R32(self + 0x46) : 0);
+            // (an Ammo Box is how a level lays out what can be picked up, weapons too: what is in it is the template
+            // its property 0x40 names, read the way the Player's touch method does at 0x1B124)
+            char holds[80] = "";
+            uint32_t bag = want == 0x202383E5 ? kernel::R32(object + 0xEC) : 0;
+            if (bag && mem::Spans(bag, 4) && mem::Spans(kernel::R32(bag), 12)) {
+                uint32_t ecx = ctx.ecx, eax = ctx.eax;
+                ctx.ecx = bag;
+                uint32_t at = kernel::CallGuest(ctx, kernel::R32(kernel::R32(bag) + 8), {0x40, 0xFFFFFFFFu});
+                ctx.ecx = ecx, ctx.eax = eax;
+                uint32_t inside = at && mem::Spans(at, 4) ? kernel::R32(at) : 0xFFFFFFFFu;
+                std::snprintf(holds, sizeof holds, ", holds template %d (class %08X)", int32_t(inside), ClassOfTemplate(inside));
+            }
+            LOGR("census: %08X #%d at %.1f %.1f %.1f, object flags %08X, its own flags (+0x46) %08X%s", want, n++, ReadF(object + kPosition), ReadF(object + kPosition + 4),
+                 ReadF(object + kPosition + 8), kernel::R32(object + 8), self && mem::Spans(self, 0x4C) ? kernel::R32(self + 0x46) : 0, holds);
         });
+        // ... and the templates of that class the level has (what S2_COOP_ENEMY can make: a weapon to pick up, say)
+        uint32_t table = kernel::R32(kTemplates), count = table ? kernel::R32(table + 0x18) : 0;
+        std::string list;
+        char one[16];
+        int listed = 0;
+        for (uint32_t i = 0; i < count && i < 0x8000 && listed < 120; i++)
+            if (ClassOfTemplate(i) == want) std::snprintf(one, sizeof one, " %u", i), list += one, listed++;
+        LOGR("census: %d templates of class %08X:%s", listed, want, list.c_str());
     }
     for (const Kind& k : kKinds) {
         auto it = seen.find(k.cls);
@@ -4600,6 +4869,74 @@ void TestGoto(X86Context& ctx) {
     LOGR("goto: Player %d put at %.1f %.1f %.1f, %.1f m from object %08X of class %08X", second ? 2 : 1, m[12], m[13], m[14], far, target, cls);
     if (!second) BesideFirst(ctx);
 }
+
+// S2_TEST_HOLD=<frame>,<who 1 or 2>[,<frames>]: what a Mainliner's landing on a player does to the controls ("a
+// creature that takes over the controls", above), with the game's own routines and without waiting for one to land:
+// at that frame the nearest Mainliner's input user locks the controls (0x1B640) and that player gets the mark; after
+// <frames> (300) the locks are released (0x1A0DB0) and the mark is cleared. While it lasts the Mainliner's own
+// question about the shake-off button (0x5EFF0) is put every frame, and a "yes" is logged. (The jump, the Controlled
+// state and the animation are not part of it: what is tested is who can still move and whose button counts.)
+void TestHold(X86Context& ctx) {
+    static const char* v = std::getenv("S2_TEST_HOLD");
+    if (!v || !g_player || !g_player_object) return;
+    static const uint64_t at = uint64_t(std::atoll(v));
+    static const int who = std::strchr(v, ',') ? std::atoi(std::strchr(v, ',') + 1) : 1;
+    static const uint64_t lasts = [] {
+        const char* c = std::strchr(v, ',');
+        const char* d = c ? std::strchr(c + 1, ',') : nullptr;
+        return d ? uint64_t(std::atoll(d + 1)) : uint64_t(300);
+    }();
+    static uint32_t user = 0, ai = 0;
+    uint32_t player = who == 2 ? g_second : g_player, body = who == 2 ? g_second_object : g_player_object;
+    uint32_t ecx = ctx.ecx;
+    if (g_frames == at) {
+        if (!player || !body) {
+            LOGR("hold: test: there is no Player %d", who);
+            return;
+        }
+        uint32_t best = 0;
+        float best_d = 1e30f;
+        EachObject([&](uint32_t object) {
+            if (ClassOf(object) != 0x127243E5) return;
+            float d = 0;
+            for (int i = 0; i < 3; i++) {
+                float a = ReadF(object + kPosition + i * 4) - ReadF(body + kPosition + i * 4);
+                d += a * a;
+            }
+            if (d < best_d) best_d = d, best = object;
+        });
+        if (!best) {
+            LOGR("hold: test: no Mainliner is loaded");
+            return;
+        }
+        ai = kernel::R32(best + kClassObject);
+        if (!ai || !mem::Spans(ai, 0x560) || kernel::R32(ai + 0x54E) != kMainlinerUser) {
+            LOGR("hold: test: the Mainliner %08X has no input user of the kind expected (%08X)", best, ai && mem::Spans(ai, 0x560) ? kernel::R32(ai + 0x54E) : 0);
+            ai = 0;
+            return;
+        }
+        user = ai + 0x54E;
+        kernel::W32(player + 0xA8, kernel::R32(player + 0xA8) | kHeldMark);
+        kernel::CallGuest(ctx, 0x1B640, {user});
+        LOGR("hold: test: the Mainliner %08X (%.1f m away) takes Player %d's controls for %llu frames; the control manager has %u locks", best, std::sqrt(best_d), who,
+             (unsigned long long)lasts, g_manager ? kernel::R32(g_manager + 0x38) : 0);
+    }
+    if (!user || !player) return;
+    if (g_frames > at && g_frames < at + lasts) {
+        ctx.ecx = ai;
+        uint32_t yes = kernel::CallGuest(ctx, 0x5EFF0, {});
+        ctx.ecx = ecx;
+        if (yes) LOGR("hold: test: frame %llu: the Mainliner hears the shake-off button (%X)", (unsigned long long)g_frames, yes);
+    }
+    if (g_frames == at + lasts) {
+        kernel::W32(player + 0xA8, kernel::R32(player + 0xA8) & ~kHeldMark);
+        ctx.ecx = kernel::R32(kManagerPointer);
+        kernel::CallGuest(ctx, 0x1A0DB0, {user, 0xFFFFFFFFu});
+        ctx.ecx = ecx;
+        LOGR("hold: test: the Mainliner lets go; the control manager has %u locks", g_manager ? kernel::R32(g_manager + 0x38) : 0);
+        user = 0;
+    }
+}
 }  // namespace game_coop
 
 // The story changes "the player's" form by itself at some moments (the end of the prison riot, before the dock: the
@@ -4693,15 +5030,16 @@ X86_FUNC(sub_001008B0) {
     game_coop::StoryForm(ctx, 2);
 }
 
-// S2_TEST_METER=<frame>[,<player>]: that player's insanity meter is filled (0x2ADD0, this = Player; the most is
+// S2_TEST_METER=<frame>[,<player 1 or 2, or 3 for both>]: that player's insanity meter is filled (0x2ADD0, this = Player; the most is
 // 0x2A490), so a script can press the transform button. And always: a line when a player changes form (Player
 // +0xBC bit 0x80000 is the creature form) or the meter's fill changes by a tenth.
 namespace game_coop {
 void TestMeter(X86Context& ctx) {
     static const char* v = std::getenv("S2_TEST_METER");
     if (v && g_player && g_frames == uint64_t(std::atoll(v))) {
-        uint32_t who = std::strchr(v, ',') && std::atoi(std::strchr(v, ',') + 1) == 2 ? g_second : g_player;
-        if (who) {
+        int which = std::strchr(v, ',') ? std::atoi(std::strchr(v, ',') + 1) : 1;  // (3: both players)
+        for (uint32_t who : {which != 2 ? g_player : 0u, which >= 2 ? g_second : 0u}) {
+            if (!who) continue;
             uint32_t ecx = ctx.ecx;
             ctx.ecx = who;
             kernel::CallGuest(ctx, 0x2ADD0, {0x461C4000});  // 10000.0: the function keeps it to the most
@@ -5053,7 +5391,19 @@ X86_FUNC(sub_001D1E00) {
     uint32_t view = kernel::R32(game_coop::kViewPointer);
     bool second = game_coop::g_screen_pass && view && !off && !kernel::R32(view + 0x50);
     if (second) kernel::W32(view + 0x50, 1);
+    // tests: S2_VIEW_TRACE=<frame>: three frames of the camera loop from that frame on (which camera, the loop's
+    // "draw the texture cameras too" pass, what the second camera's texture says, what comes back)
+    static const uint64_t trace = std::getenv("S2_VIEW_TRACE") ? uint64_t(std::atoll(std::getenv("S2_VIEW_TRACE"))) : 0;
+    bool say = trace && view && game_coop::Frames() >= trace && game_coop::Frames() < trace + 3;
+    uint32_t current = say ? kernel::R32(view + game_coop::kViewCurrent) : 0, count = say ? kernel::R32(view + game_coop::kViewCount) : 0;
+    uint32_t pass = say ? kernel::R32(ctx.esp + 4) : 0, screen = say ? kernel::R32(view + 0x50) : 0;
     __imp__sub_001D1E00(ctx, base);
+    if (say) {
+        uint32_t cameras = kernel::R32(view + game_coop::kViewCameras);
+        uint32_t texture = count >= 2 ? kernel::R32(cameras + game_coop::kViewCameraBytes + game_coop::kVcTexture) : 0;
+        LOGR("view trace: frame %llu: camera %u of %u drawn (the loop's second pass: %u, the screen's switch: %u): it says %d; the second camera's texture %08X, its count %d", (unsigned long long)game_coop::Frames(),
+             current + 1, count, pass, screen, int32_t(ctx.eax), texture, texture && mem::Spans(texture, 12) ? int32_t(kernel::R16(texture + 8)) : -1);
+    }
     if (second && kernel::R32(game_coop::kViewPointer) == view) kernel::W32(view + 0x50, 0);
 }
 

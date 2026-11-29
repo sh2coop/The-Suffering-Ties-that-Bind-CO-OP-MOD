@@ -422,7 +422,10 @@ HLE_STDCALL(D3D_BlockOnResource, 1) {
                 }
                 LOGI("d3d: BlockOnResource on surface %08X, stack %08X %08X %08X %08X", data, code[0], code[1], code[2], code[3]);
             }
-            g_backend->Sync(data, 0);
+            // [local change, The Suffering: Ties That Bind] ... and what it is, so that only the surface a render
+            // target was made for gets its picture written back (Backend::Sync)
+            gpu::TextureDesc what;
+            g_backend->Sync(data, gpu::Describe(res, what) ? gpu::SurfaceKey(what.format, what.width, what.height) : 0);
         } else {
             g_backend->WaitResource(res);
         }
@@ -532,7 +535,8 @@ HLE_STDCALL(D3DDevice_PersistDisplay, 0) {
     uint32_t front = g_buffers[0], size = R32(front + 0x10);
     uint32_t pitch = ((size >> 24 & 0xFF) + 1) * 64, height = (size >> 12 & 0xFFF) + 1, bytes = pitch * height;
     uint32_t data = mem::VirtualFromPhysical(R32(front + 4));
-    if (g_backend) g_backend->Sync(data, bytes);
+    gpu::TextureDesc what;
+    if (g_backend) g_backend->Sync(data, gpu::Describe(front, what) ? gpu::SurfaceKey(what.format, what.width, what.height) : 0);
     kernel::SavePersistedDisplay(R32(front), R32(front + 0xC), size, HostPtr(data), bytes);
     LOGI("d3d: PersistDisplay, %u bytes", bytes);
     return 0;
@@ -1762,9 +1766,11 @@ const gpu::State& ForDrawFlat() {
     gpu::SurfaceSize(g_state.rt, w, h);
     // the draw's positions go through x' = ax * x + bx, y' = ay * y + by
     float ax = flat.sx, bx = float(w) * 0.5f * (1 - flat.sx), ay = flat.sy, by = float(h) * 0.5f * (1 - flat.sy);
+    bool in_half = false;
     if (flat.half && g_split && g_flat_big) {  // a picture for both: the whole frame, as without halves
         if (!flat.on) return base;
     } else if (flat.half && g_split) {  // into one half (the layer of a frame with a world: see ClassifyDraw)
+        in_half = true;
         float half = float(w) * 0.5f;
         ax = 0.5f * flat.half_sx;
         bx = float(flat.half - 1) * half + half * 0.5f * (1 - flat.half_sx);
@@ -1790,6 +1796,23 @@ const gpu::State& ForDrawFlat() {
         f.scissors[i * 4 + 1] = map(f.scissors[i * 4 + 1], h, ay, by, false);
         f.scissors[i * 4 + 2] = map(f.scissors[i * 4 + 2], w, ax, bx, true);
         f.scissors[i * 4 + 3] = map(f.scissors[i * 4 + 3], h, ay, by, true);
+    }
+    // [local change, The Suffering: Ties That Bind] A layer that goes into one half stays in it. The title lays a
+    // piece out for a frame of its own and lets some slide in from beyond the frame's edge (the notice that names a
+    // weapon comes in from the right): with two views side by side "beyond the edge" of the left view is the right
+    // one, and one player's notice crossed the other player's picture on its way in. (Seen in the audit of
+    // 2026-11-28, run audit_form_p1: "Shotgun" in Player 2's half while Player 1's notice slid in.)
+    if (in_half) {
+        uint32_t x0 = uint32_t(flat.half - 1) * (w / 2), x1 = x0 + w / 2;
+        if (!f.scissor_count) {
+            f.scissor_count = 1;
+            f.scissors[0] = x0, f.scissors[1] = 0, f.scissors[2] = x1, f.scissors[3] = h;
+        } else {
+            for (uint32_t i = 0; i < f.scissor_count && i < 8; i++) {
+                f.scissors[i * 4 + 0] = std::clamp(f.scissors[i * 4 + 0], x0, x1);
+                f.scissors[i * 4 + 2] = std::clamp(f.scissors[i * 4 + 2], x0, x1);
+            }
+        }
     }
     return f;
 }

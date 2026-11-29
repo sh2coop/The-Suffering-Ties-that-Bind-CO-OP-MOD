@@ -152,6 +152,20 @@ void Frame(X86Context& ctx) {
     constexpr double kHalf = 0.3125;
     float want = Wanted(), old = g_applied.load();
     float share = g_share.load(), old_share = g_applied_share.load();
+    {   // tests: S2_ZOOM_TRACE=1: a line whenever the first view camera's distance is another than a frame ago
+        static const bool trace = std::getenv("S2_ZOOM_TRACE") != nullptr;
+        static float before[2] = {0, 0};
+        static uint64_t frame = 0;
+        frame++;
+        uint32_t view = trace ? kernel::R32(kView) : 0, cameras = view ? kernel::R32(view + kCameras) : 0;
+        if (cameras) {
+            float now[2] = {ReadF(cameras + kDistance), ReadF(cameras + kDistanceToo)};
+            if (now[0] != before[0] || now[1] != before[1])
+                LOGI("zoom trace: frame %llu: the first view camera's distance is %.4f / %.4f (was %.4f / %.4f); the share applied is %.2f, wanted %.2f",
+                     (unsigned long long)frame, now[0], now[1], before[0], before[1], old_share, share);
+            before[0] = now[0], before[1] = now[1];
+        }
+    }
     if (std::fabs(want - old) < 0.002f && share == old_share) return;
     g_applied = want;
     g_applied_share = share;
@@ -187,25 +201,24 @@ void Frame(X86Context& ctx) {
         // change between one view and two, and the doctor on the theatre's screen fell out of its picture)
         uint32_t texture = kernel::R32(cam + 0x04);
         if (i > 0 && texture && texture != game_coop::g_no_texture) continue;
-        // Player 1's camera (the first) going from two views into one for a scene: its angles are kept, and when
-        // the two views come back they are put back as they were (the owner, 2026-11-28: "after some cutscenes,
-        // player 1's camera gets zoomed in": a scene sets the camera's angle itself, and the change back was worked
-        // from the scene's angle, not from the one the game had before)
-        static float kept[2] = {0, 0};
-        static bool have_kept = false;
-        bool into_one = old_share < 1 && share >= 1 && std::fabs(want - old) < 0.002f;
-        bool back_to_two = old_share >= 1 && share < 1 && std::fabs(want - old) < 0.002f;
-        if (i == 0 && into_one) kept[0] = ReadF(cam + kDistance), kept[1] = ReadF(cam + kDistanceToo), have_kept = true;
-        if (i == 0 && back_to_two && have_kept && kept[0] > 1e-4f) {
-            WriteF(cam + kDistance, kept[0]), WriteF(cam + kDistanceToo, kept[1]);
-            have_kept = false;
-        } else {
-            if (i == 0 && !into_one) have_kept = false;
-            for (uint32_t field : {kDistance, kDistanceToo}) {
-                float d = ReadF(cam + field);
-                if (d > 1e-4f) WriteF(cam + field, float(kHalf / convert(kHalf / d)));
-            }
-        }
+        // A camera has two distances: its own (+0x274, set with its angle) and the one in use (+0x280). A scene writes
+        // the one in use itself, every frame, in the game's own numbers, and when it ends the game copies the camera's
+        // own back over it (traced 2026-11-28 through the theatre scene of 03b, S2_ZOOM_TRACE: the scene's first value
+        // is written a frame BEFORE the picture goes to one view, and the copy back comes while it is still one view).
+        // So between one view and two (a scene begins or ends; Player 2 comes or goes) the camera's own distance is
+        // worked over, and the one in use only while it IS the camera's own. A value a scene has put there is the
+        // scene's to change, and one the game has just put back from a copy of its own is right already.
+        // (The owner, 2026-11-28, on version 70: "after some cutscenes, player 1's camera gets zoomed in": there both
+        // were worked over whatever they held, so a value the game had put back was worked over a second time.
+        // Version 71 kept "the angle before the scene" and wrote it back afterwards, but took it a frame after the
+        // scene had begun: after the theatre scene Player 1's half came back with the scene's first angle, a look
+        // twice as wide as before, 0.3071 where 0.6363 belongs.)
+        bool views_change = std::fabs(want - old) < 0.002f && share != old_share;
+        float own = ReadF(cam + kDistanceToo), in_use = ReadF(cam + kDistance);
+        bool is_own = own > 1e-4f && std::fabs(in_use - own) <= 1e-4f * std::max(1.0f, own);
+        if (own > 1e-4f) WriteF(cam + kDistanceToo, float(kHalf / convert(kHalf / own)));
+        if (in_use > 1e-4f && (is_own || !views_change || !(own > 1e-4f))) WriteF(cam + kDistance, float(kHalf / convert(kHalf / in_use)));
+        else if (in_use > 1e-4f) LOGI("view: camera %u: the distance in use (%.4f) is not its own (%.4f): left as it is, a scene's or the game's own copy", i, in_use, own);
         // method 0 (x, y, width, height) works the rest out again from the distance and the shape
         ctx.ecx = cam;
         kernel::CallGuest(ctx, kernel::R32(kernel::R32(cam)),

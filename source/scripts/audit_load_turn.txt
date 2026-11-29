@@ -1,0 +1,10 @@
+# in a level: pause, Load Game, the first save in the list, Yes
+20 START
+21.5 DOWN
+22.3 DOWN
+23.5 A
+27 A
+29 LEFT
+30.5 A
+# audit: after the load, Player 1 turns round slowly (right stick right)
+49.0 RSR 7.0

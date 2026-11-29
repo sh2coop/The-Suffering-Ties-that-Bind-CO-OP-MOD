@@ -1,0 +1,5 @@
+# audit: Player 2 turns round and fires three single shots
+20 RSR 1.1
+24.5 RT 0.15
+25.5 RT 0.15
+26.5 RT 0.15

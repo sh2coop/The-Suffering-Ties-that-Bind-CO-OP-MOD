@@ -41,6 +41,18 @@ uint32_t TotalSize(const TextureDesc& d);
 void DecodeLevel(const TextureDesc& d, uint32_t level, uint32_t face, const uint8_t* guest, const uint32_t* palette,
                  std::vector<uint8_t>& out, uint32_t& row_pitch);
 
+// [local change, The Suffering: Ties That Bind] A surface's format and size in one number (never 0): what the title
+// is locking, for a read-back to know whether it is still the surface the render target was made for (Backend::Sync)
+inline uint32_t SurfaceKey(uint32_t format, uint32_t width, uint32_t height) {
+    return 0x80000000u | (format & 0x7F) | ((width - 1) & 0xFFF) << 7 | ((height - 1) & 0xFFF) << 19;
+}
+
+// [local change, The Suffering: Ties That Bind] BGRA pixels (rows of width * 4 bytes, src_pitch apart) into a colour
+// surface's own memory: in its own format (32 bit, 565, 1555 or 4444) and its own order (plain rows at its pitch, or
+// Morton order), and not a byte beyond what the surface has. What a read-back of a render target leaves in the
+// title's memory. False for a format this does not write: nothing is written then.
+bool EncodeSurface(const TextureDesc& d, const uint8_t* bgra, uint32_t src_pitch, uint8_t* guest);
+
 uint32_t LinearColorFormat(uint32_t fmt);
 uint32_t LinearDepthFormat(uint32_t fmt);
 void SurfaceSize(const Surface& s, uint32_t& w, uint32_t& h);

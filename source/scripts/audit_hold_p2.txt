@@ -1,0 +1,13 @@
+# audit: left and right 1.6 s each way from 24 s, and A pressed at 33.0 and 33.6 s
+24.0 LSL 1.6
+26.0 LSR 1.6
+28.0 LSL 1.6
+30.0 LSR 1.6
+32.0 LSL 1.6
+34.0 LSR 1.6
+36.0 LSL 1.6
+38.0 LSR 1.6
+40.0 LSL 1.6
+42.0 LSR 1.6
+33.0 A 0.12
+33.6 A 0.12

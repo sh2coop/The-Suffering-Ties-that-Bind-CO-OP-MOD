@@ -1,0 +1,2 @@
+# audit: the right stick pushed up for 0.6 s
+22 RS 0.6

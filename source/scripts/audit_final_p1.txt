@@ -1,0 +1,25 @@
+# in a level: pause, Load Game, the first save in the list, Yes
+20 START
+21.5 DOWN
+22.3 DOWN
+23.5 A
+27 A
+29 LEFT
+30.5 A
+# audit: Player 1 opens the theatre's door (X), runs down the aisle, waits, then holds Y
+66.0 X 0.25
+67.0 X 0.25
+69.3 LS 3.3
+# ... the scene plays; then forward and back from 100 s
+100.0 LS 1.6
+102.0 LSD 1.6
+104.0 LS 1.6
+106.0 LSD 1.6
+108.0 LS 1.6
+110.0 LSD 1.6
+112.0 LS 1.6
+114.0 LSD 1.6
+116.0 LS 1.6
+118.0 LSD 1.6
+120.0 LS 1.6
+122.0 LSD 1.6

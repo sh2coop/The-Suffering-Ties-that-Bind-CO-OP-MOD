@@ -1,0 +1,13 @@
+# in a level: pause, Load Game, the first save in the list, Yes
+20 START
+21.5 DOWN
+22.3 DOWN
+23.5 A
+27 A
+29 LEFT
+30.5 A
+# then: look round, walk forward, look round again
+38.0 RSR 1.0
+40.0 LS 1.0
+42.0 RSL 1.5
+44.5 LSD 1.5

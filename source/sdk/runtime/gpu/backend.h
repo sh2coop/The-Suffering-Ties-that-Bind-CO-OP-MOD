@@ -30,7 +30,10 @@ public:
                       uint32_t dst_points_va) = 0;
     virtual void Present(const Surface& front) = 0;
     // the CPU is about to touch this resource's memory: write GPU results back first
-    virtual void Sync(uint32_t data_va, uint32_t size) = 0;
+    // [local change, The Suffering: Ties That Bind] what: the resource's SurfaceKey (gpu/texture.h), 0 when not known.
+    // A render target is read back only into the surface it was made for: the title may have let that one go and
+    // put another resource at its address.
+    virtual void Sync(uint32_t data_va, uint32_t what) = 0;
     // a lock that does not wait for the GPU (NOOVERWRITE): a result a frame or two old is what the console gives too
     virtual void SyncLate(uint32_t data_va) = 0;
     // SyncLate in two for the render thread: DeliverLate (any thread) writes the newest finished copy to guest memory,

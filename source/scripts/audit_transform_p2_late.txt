@@ -1,0 +1,7 @@
+# audit: Player 2 changes form two seconds after Player 1, attacks, special attack
+48.5 WHITE 0.3
+52.5 RT 0.3
+53.5 A 0.2
+56.0 RT 0.3
+57.0 B 0.3
+59.0 A 0.2

@@ -1,6 +1,7 @@
 // Hooks for default.xbe (The Suffering: Ties That Bind, Xbox, USA/Europe). A strong X86_FUNC(sub_XXXXXXXX) replaces
 // the recompiled function at that address; __imp__sub_XXXXXXXX is the original.
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -111,7 +112,19 @@ X86_FUNC(sub_001A6A30) {
     uint32_t value = kernel::R32(ctx.esp + 4);
     float angle;
     std::memcpy(&angle, kernel::HostPtr(value), 4);
+    float asked = angle;
     angle = game_view::Angle(angle);
     std::memcpy(kernel::HostPtr(value), &angle, 4);
+    {   // tests: S2_ZOOM_TRACE=1: every angle the game sets, and who asked
+        static const bool trace = std::getenv("S2_ZOOM_TRACE") != nullptr;
+        static float last = 0;
+        static uint32_t last_from = 0;
+        static int said = 0;
+        uint32_t from = kernel::R32(ctx.esp);
+        if (trace && said < 400 && (asked != last || from != last_from)) {
+            said++, last = asked, last_from = from;
+            LOGI("zoom trace: the game sets an angle of %.2f degrees (%.2f in this picture), asked from %06X, this = %08X", asked, angle, from, ctx.ecx);
+        }
+    }
     kernel::Return(ctx, value, 1);
 }

@@ -1,0 +1,10 @@
+# audit: a player changes form, attacks, does the special attack (A), the second attack, attacks again
+26.5 WHITE 0.3
+30.5 RT 0.3
+31.5 A 0.2
+34.0 RT 0.3
+35.0 B 0.3
+36.0 BLACK 0.3
+37.0 A 0.2
+38.5 RT 0.3
+40.0 LS 1.5

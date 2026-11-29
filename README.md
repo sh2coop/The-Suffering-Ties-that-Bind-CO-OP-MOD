@@ -36,7 +36,8 @@ same folder.
 
 ## Co-op (split screen)
 
-Two players on one PC, their views side by side. Controller 1 is Player 1, controller 2 is Player 2.
+Two players on one PC, their views side by side. The controller that is used on the title screen and the main
+menu is Player 1's, the other one is Player 2's.
 
 - Turn it on with **Co-op** on the main menu, or in a game: pause, then **Co-op**. The same page has each player's
   own look: *Player 1 look* and *Player 2 look* (Normal or Inverted) and *Player 2 look speed*. In Player 2's own
@@ -44,8 +45,12 @@ Two players on one PC, their views side by side. Controller 1 is Player 1, contr
 - The picture fills the whole screen in split screen, whatever *Picture shape* is set to, so both players get the
   full width of a wide monitor.
 - Player 1 opens doors, uses things, picks up story items, sets off scenes and saves. Player 2 fights alongside,
-  picks up ammunition and guns (whatever one player picks up of those, the other gets too), has his own health
-  and ammunition on his half of the screen, and comes back beside Player 1 after scenes and level changes.
+  picks up ammunition, guns and melee weapons (whatever one player picks up of those, the other gets too), has
+  his own health, rage meter and ammunition on his half of the screen, and comes back beside Player 1 after
+  scenes and level changes. Health bottles are Player 1's to pick up, and heal both.
+- Each player changes into the creature with his own button. Guns never run out of ammunition, for both.
+- A creature that jumps on one player holds that player alone: he shakes it off with his own controller while
+  the other fights on.
 - Player 2 stuck or left behind? He holds A+B+X+Y for five seconds and is beside Player 1.
 - Either player can pause; the pause menu says who did, and that player uses it.
 - The game's own difficulty: enemies are as tough as with one player, and the players cannot hurt each other.

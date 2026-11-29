@@ -644,6 +644,33 @@ void Build(X86Context& ctx, uint32_t screen) {
 
 }  // namespace
 
+// The front end: the logo films, the title screen, or the main menu with whatever it has opened (Options, the pages
+// before a new game, the list of saved games). There the controller that is used becomes controller 1 (pad.cpp; the
+// runtime's input.cpp). Not once a game is under way. Until 2026-11-28 the rule was "no level is in play", and that
+// is also true between two levels and while a checkpoint is loaded again: a Player 2 who kept his stick pushed over
+// through a loading screen while Player 1 let his go would have come out of it as Player 1. (Found reading the
+// code in the audit of 2026-11-28; the rule had never been run with two controllers.) The screens are told by their
+// method tables: 0x341B70 the logo films, 0x3419E8 the title, 0x342198 the main menu.
+std::atomic<bool> g_front_end{true};
+bool FrontEnd() { return g_front_end.load(); }
+void NoteFrontEnd() {
+    uint32_t manager = kernel::R32(0x391D64);
+    if (!manager || !mem::Spans(manager, kCount + 4)) return;  // (before the menus exist: the front end is to come)
+    uint32_t screens = kernel::R32(manager + kChildren), count = kernel::R32(manager + kCount);
+    if (count > 64 || (count && !screens)) return;
+    bool front = false;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t screen = kernel::R32(screens + i * 4);
+        uint32_t methods = screen && mem::Spans(screen, 4) ? kernel::R32(screen) : 0;
+        front |= methods == 0x341B70 || methods == 0x3419E8 || methods == 0x342198;
+    }
+    if (!count) return;  // (no screen at all for a moment: as it was)
+    if (front != g_front_end.load())
+        LOGI("menu: %s", front ? "the front end is up (the title or the main menu): the controller that is used there is controller 1"
+                               : "the front end is left: the controllers keep their players from here on");
+    g_front_end = front;
+}
+
 std::vector<uint32_t> g_p1_only;  // the pause screen's items that are Player 1's alone
 std::atomic<bool> g_p1_item{false};
 bool PauseItemP1Only() { return g_p1_item.load(); }
@@ -713,6 +740,7 @@ void KeepInvert() {
 
 void PauseTitle(X86Context& ctx, int pauser) {
     TraceTop();
+    NoteFrontEnd();
     KeepInvert();
     static uint32_t titled = 0;  // the widget that was changed
     static int shown = 0;

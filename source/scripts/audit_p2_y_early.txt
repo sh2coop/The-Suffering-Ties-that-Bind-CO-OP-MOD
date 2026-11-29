@@ -1,0 +1,3 @@
+# audit: Player 2 holds Y twice early
+30 Y 3.0
+35 Y 3.0

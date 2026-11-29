@@ -18,6 +18,9 @@ Pad Poll(int port);
 // [local change, The Suffering: Ties That Bind] while on: a controller that is used (a button, a trigger or a stick
 // pushed well over) takes port 0 and the one there takes its place, so whoever uses the menus is the first player
 void SetMenusPickFirst(bool on);
+// [local change, The Suffering: Ties That Bind] tests: S2_TEST_VPADS made controllers of SDL's own for this run, and
+// only those are read (the real ones are in someone's hands)
+bool TestPads();
 void Rumble(int port, uint16_t left, uint16_t right);
 
 }  // namespace input

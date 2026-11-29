@@ -694,6 +694,48 @@ bool ReadsViewportOffset(const std::vector<uint32_t>& prog) {
     return false;
 }
 
+// [local change, The Suffering: Ties That Bind] (shaders.h, TexRoute) The same reading of an instruction as
+// VertexProgramHlsl below: what it writes to oT0..oT3 (output addresses 9 to 12), from which operands.
+TexRoute TexRoutes(const std::vector<uint32_t>& prog) {
+    TexRoute out;
+    for (size_t n = 0; n + 4 <= prog.size(); n += 4) {
+        Tok k{&prog[n]};
+        uint32_t mac = k.f(1, 21, 4), ilu = k.f(1, 25, 3), omask = k.f(3, 12, 4);
+        bool use_ilu = k.f(3, 2, 1) == 1;
+        if (omask && k.f(3, 11, 1) && ((use_ilu && ilu) || (!use_ilu && mac && mac != 13))) {
+            uint32_t o = k.f(3, 3, 8) & 0xF;
+            if (o >= 9 && o <= 12) {
+                // operands A and B: sign, lanes, where from (1 a temporary, 2 a vertex input, 3 a constant)
+                uint32_t a_neg = k.f(1, 8, 1), a_sw[4] = {k.f(1, 6, 2), k.f(1, 4, 2), k.f(1, 2, 2), k.f(1, 0, 2)}, a_mux = k.f(2, 26, 2);
+                uint32_t b_neg = k.f(2, 25, 1), b_sw[4] = {k.f(2, 23, 2), k.f(2, 21, 2), k.f(2, 19, 2), k.f(2, 17, 2)}, b_mux = k.f(2, 11, 2);
+                bool a_plain = !a_neg && a_sw[0] == 0 && a_sw[1] == 1 && a_sw[2] == 2 && a_sw[3] == 3;
+                bool b_plain = !b_neg && b_sw[0] == 0 && b_sw[1] == 1 && b_sw[2] == 2 && b_sw[3] == 3;
+                uint32_t v = k.f(1, 9, 4), cr = k.f(1, 13, 8);
+                bool relative = k.f(3, 1, 1);
+                bool copy = !use_ilu && mac == 1 && a_mux == 2 && !a_neg;
+                bool dot = !use_ilu && mac == 7 && a_plain && b_plain && !relative && ((a_mux == 2 && b_mux == 3) || (a_mux == 3 && b_mux == 2));
+                for (uint32_t lane = 0; lane < 4; lane++) {
+                    if (!(omask & (8u >> lane))) continue;
+                    if (lane == 2) continue;  // (z: a flat texture does not read it)
+                    if (lane == 3) {          // w divides the coordinates: only a copy of an input's own w is followed
+                        if (!(copy && a_sw[3] == 3)) out.followed = false;
+                        continue;
+                    }
+                    TexRoute::Lane& l = out.t[o - 9][lane];
+                    if (copy) l = {TexRoute::kCopy, uint8_t(v), uint8_t(a_sw[lane]), 0};
+                    else if (dot) l = {TexRoute::kDot, uint8_t(v), 0, uint8_t(cr)};
+                    else l = {TexRoute::kOther, 0, 0, 0};
+                }
+            }
+        }
+        if (k.f(3, 0, 1)) break;  // last instruction
+    }
+    for (const auto& t : out.t)
+        for (const auto& l : t)
+            if (l.kind == TexRoute::kOther) out.followed = false;
+    return out;
+}
+
 std::string VertexProgramHlsl(const std::vector<uint32_t>& prog, uint16_t regs, uint64_t decode) {
     std::string s = Common();
     s += kVsHelpers;

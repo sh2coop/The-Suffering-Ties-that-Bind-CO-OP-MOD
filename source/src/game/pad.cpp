@@ -34,6 +34,7 @@
 #include "core/log.h"
 #include "gpu/backend.h"
 #include "kernel/kernel.h"
+#include "kernel/memory.h"
 
 namespace game_coop {
 void Controller2(input::Pad& p);  // coop.cpp
@@ -45,6 +46,7 @@ input::Pad SecondRaw();
 }
 namespace game_menu {
 bool PauseItemP1Only();  // Player 2 has the pause menu and its focus is on Save, Load or Quit
+bool FrontEnd();         // the logo films, the title or the main menu is up
 }
 namespace game_pad {
 namespace {
@@ -170,6 +172,22 @@ void Watch() {
                 LOGR("poke %08X: \"%s\"", addr, text.c_str());
             }
         } else if (std::string(b) == "CAPTURE") {
+            // (S2_CAP_RAW=<address in hex>,<bytes>[;<address>,<bytes>...]: those bytes of the game's memory as they
+            // are at this moment, into raw_<address>.bin beside the exe: what a texture's memory holds against what
+            // the renderer drew from it)
+            if (const char* raw = std::getenv("S2_CAP_RAW")) {
+                for (const char* c = raw; c && *c; c = std::strpbrk(c, ";|") ? std::strpbrk(c, ";|") + 1 : nullptr) {
+                    unsigned addr = 0, bytes = 0;
+                    if (std::sscanf(c, "%x,%u", &addr, &bytes) != 2 || !addr || !bytes || bytes > (64u << 20) || !mem::Spans(addr, bytes)) continue;
+                    char name[64];
+                    std::snprintf(name, sizeof name, "raw_%08X_%.0f.bin", addr, Now());
+                    if (FILE* out = std::fopen((app::ExeDir() / name).string().c_str(), "wb")) {
+                        std::fwrite(kernel::HostPtr(addr), 1, bytes, out);
+                        std::fclose(out);
+                        LOGR("pad: %u bytes at %08X written to %s", bytes, addr, name);
+                    }
+                }
+            }
             gpu::g_capture = true;
             LOGR("pad: capture asked at %.1f s, %llu polls of port 0 so far", Now(), (unsigned long long)g_polls.load());
         } else {
@@ -202,7 +220,8 @@ void Hook(int port, input::Pad& p) {
     // A hidden test run (XBE_TEST_HIDDEN, tools/run.ps1) plays its scripts and nothing else: the
     // controllers plugged into this PC are the owner's, in his hands for whatever he is doing meanwhile. (Found
     // 2026-11-27: his presses of START, A, B and Y reached a hidden test of the apartment level and paused it.)
-    static const bool hidden = std::getenv("XBE_TEST_HIDDEN") != nullptr;
+    // (not a test that brings controllers of its own, S2_TEST_VPADS: the runtime reads those and no real one)
+    static const bool hidden = std::getenv("XBE_TEST_HIDDEN") != nullptr && !input::TestPads();
     if (hidden) {
         static bool said = false;
         if (!said && (p.buttons || p.analog[0] || p.analog[1] || p.analog[2] || p.analog[3] || p.analog[6] || p.analog[7]))
@@ -223,9 +242,11 @@ void Hook(int port, input::Pad& p) {
         return;
     }
     if (port != 0) return;
-    // Out of a level (the title, the main menu, loading) the controller that is used is Player 1's: whoever uses the
-    // menus plays Player 1 (input.cpp SetMenusPickFirst). In a level the controllers keep their places.
-    input::SetMenusPickFirst(!game_coop::InLevel() && !hidden);
+    // In the front end (the logo films, the title, the main menu and what it opens) the controller that is used is
+    // Player 1's: whoever uses the menus plays Player 1 (input.cpp SetMenusPickFirst). Once a game is under way the
+    // controllers keep their players, through loading screens too (menu.cpp FrontEnd).
+    static const bool any_menu = std::getenv("S2_TEST_PICK_ANY_MENU") != nullptr;  // tests: as versions 71 to 73 (whenever no level is in play)
+    input::SetMenusPickFirst((game_menu::FrontEnd() || any_menu) && !game_coop::InLevel() && !hidden);
     // (S2_PAD_SCRIPT=<file> names another script file than pad_script.txt)
     static const std::vector<Press> script = LoadScript(std::getenv("S2_PAD_SCRIPT") ? std::getenv("S2_PAD_SCRIPT") : "pad_script.txt");
     g_polls++;
