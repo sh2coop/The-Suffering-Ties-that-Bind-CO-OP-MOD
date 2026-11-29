@@ -221,7 +221,9 @@ void Hook(int port, input::Pad& p) {
     // controllers plugged into this PC are the owner's, in his hands for whatever he is doing meanwhile. (Found
     // 2026-11-27: his presses of START, A, B and Y reached a hidden test of the apartment level and paused it.)
     // (not a test that brings controllers of its own, S2_TEST_VPADS: the runtime reads those and no real one)
-    static const bool hidden = std::getenv("XBE_TEST_HIDDEN") != nullptr && !input::TestPads();
+    // (S2_TEST_REAL_PADS=1: a hidden test that reads the real ones all the same, for a controller a program makes and
+    // presses, such as a ViGEm pad in Parsec's place; input.cpp then writes what each port hands the game)
+    static const bool hidden = std::getenv("XBE_TEST_HIDDEN") != nullptr && !input::TestPads() && !std::getenv("S2_TEST_REAL_PADS");
     if (hidden) {
         static bool said = false;
         if (!said && (p.buttons || p.analog[0] || p.analog[1] || p.analog[2] || p.analog[3] || p.analog[6] || p.analog[7]))

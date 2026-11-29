@@ -16,7 +16,8 @@ uint16_t HeldOnAnyController();  // face buttons as XINPUT_GAMEPAD_A/B/X/Y masks
 // the controller on that port, then GameInfo::pad
 Pad Poll(int port);
 // [local change, The Suffering: Ties That Bind] while on: a controller that is used (a button, a trigger or a stick
-// pushed well over) takes port 0 and the one there takes its place, so whoever uses the menus is the first player
+// pushed well over) takes port 0 and the one there takes its place, so whoever uses the menus is the first player;
+// but while a controller of this PC is plugged in, one made by Parsec or the like never takes port 0 (padsource.h)
 void SetMenusPickFirst(bool on);
 // [local change, The Suffering: Ties That Bind] tests: S2_TEST_VPADS made controllers of SDL's own for this run, and
 // only those are read (the real ones are in someone's hands)

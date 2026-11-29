@@ -8,6 +8,7 @@
 #include <cstring>
 #include <iterator>
 #include <mutex>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -15,6 +16,7 @@
 
 #include "app/app.h"
 #include "core/log.h"
+#include "core/padsource.h"
 
 namespace input {
 
@@ -24,6 +26,24 @@ namespace {
 std::mutex g_lock;
 bool g_sdl = false;
 SDL_Gamepad* g_pads[4] = {};
+// [local change, The Suffering: Ties That Bind] where each port's controller is (padsource.h): the owner's own come
+// before one that Parsec or the like made for a friend far away (the ports below, Arrange and PickFirst)
+Source g_source[4] = {};
+bool Left(SDL_Gamepad* pad);
+bool Remote(int port) { return g_pads[port] && g_source[port] == Source::Remote; }
+// (cannot tell: as before; a real controller is not read while a test has its own)
+bool Nearby(int port) { return g_pads[port] && g_source[port] != Source::Remote && !Left(g_pads[port]); }
+void SwapPorts(int a, int b) {
+    std::swap(g_pads[a], g_pads[b]);
+    std::swap(g_source[a], g_source[b]);
+}
+// tests: S2_TEST_REMOTE="2[,3]" takes those test controllers (by their number, S2_TEST_VPADS) for made ones;
+// S2_NO_LOCAL_FIRST=1: no controller is put before another for where it is (as version 76)
+bool TestRemote(SDL_Gamepad* pad);
+bool LocalFirst() {
+    static const bool off = std::getenv("S2_NO_LOCAL_FIRST") != nullptr;
+    return !off;
+}
 
 void AddPad(SDL_JoystickID id) {
     for (SDL_Gamepad* pad : g_pads)
@@ -33,6 +53,17 @@ void AddPad(SDL_JoystickID id) {
     *slot = SDL_OpenGamepad(id);
     const char* name = *slot ? SDL_GetGamepadName(*slot) : SDL_GetError();
     LOGI("input: controller %d %s: %s", int(slot - g_pads) + 1, *slot ? "plugged in" : "failed to open", name ? name : "");
+    if (!*slot) return;
+    std::string why;
+    Source& s = g_source[slot - g_pads];
+    s = PadSource(SDL_GetGamepadVendor(*slot), SDL_GetGamepadProduct(*slot), &why);
+    if (TestRemote(*slot)) {
+        s = Source::Remote;
+        why = "S2_TEST_REMOTE";
+    }
+    const char* serial = SDL_GetGamepadSerial(*slot);
+    LOGI("input: controller %d: %s (%s; SDL type %d, connection %d, serial %s)", int(slot - g_pads) + 1, SourceName(s), why.c_str(),
+         int(SDL_GetGamepadType(*slot)), int(SDL_GetGamepadConnectionState(*slot)), serial ? serial : "none");
 }
 
 void RemovePad(SDL_JoystickID id) {
@@ -40,8 +71,30 @@ void RemovePad(SDL_JoystickID id) {
         if (!g_pads[i] || SDL_GetGamepadID(g_pads[i]) != id) continue;
         SDL_CloseGamepad(g_pads[i]);
         g_pads[i] = nullptr;
+        g_source[i] = Source::Unknown;
         LOGI("input: controller %d unplugged", i + 1);
     }
+}
+
+// [local change, The Suffering: Ties That Bind] The owner's own controller is controller 1. Parsec's controller for
+// the friend was found before the owner's (their sessions 24 to 32 of 2026-11-28: "Xbox 360 Controller for Windows"
+// on port 0, the owner's "Xbox One Game Controller" on port 1) and the menus did nothing for the owner; version 71's
+// "the one used in the menus takes port 0" let the friend take it back with any press. Now, while a controller of this
+// PC is plugged in, a made one is never on port 0 in the front end: at the start, and whenever the front end is up
+// (SetMenusPickFirst), the first of this PC's takes port 0 at once. In a level the ports stay as they are.
+void Arrange(const char* when) {
+    if (!LocalFirst() || Nearby(0)) return;
+    for (int i = 1; i < 4; i++)
+        if (Nearby(i)) {
+            SwapPorts(0, i);
+            const char* name = SDL_GetGamepadName(g_pads[0]);
+            if (g_pads[i])
+                LOGI("input: %s: controller %d is this PC's own (%s): it is controller 1 now, the one made for someone far away is controller %d",
+                     when, i + 1, name ? name : "", i + 1);
+            else
+                LOGI("input: %s: controller %d is this PC's own (%s): it is controller 1 now (no controller was 1)", when, i + 1, name ? name : "");
+            return;
+        }
 }
 
 // [local change, The Suffering: Ties That Bind] Tests of the code below with more than one controller, where no real
@@ -107,6 +160,16 @@ void PressTestPads() {
 }
 // (a real controller while a test's own exist: not read)
 bool Left(SDL_Gamepad* pad) { return !g_test_pads.empty() && !SDL_IsJoystickVirtual(SDL_GetGamepadID(pad)); }
+// (S2_TEST_REMOTE: by the order the test's controllers were made, not by name: SDL gives them all the first one's)
+bool TestRemote(SDL_Gamepad* pad) {
+    const char* v = std::getenv("S2_TEST_REMOTE");
+    if (!v) return false;
+    for (size_t i = 0; i < g_test_pads.size(); i++)
+        if (g_test_pads[i] && SDL_GetJoystickID(g_test_pads[i]) == SDL_GetGamepadID(pad))
+            for (const char* c = v; *c; c++)
+                if (*c - '0' == int(i) + 1) return true;
+    return false;
+}
 
 // [local change, The Suffering: Ties That Bind] The ports are given in the order the controllers were found, which
 // is not the order Windows numbers them in: with an Xbox 360 and an Xbox One controller plugged in, the owner's
@@ -122,10 +185,14 @@ bool Used(SDL_Gamepad* pad) {
     return SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000 || SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000;
 }
 void PickFirst() {
-    if (!g_menus_pick || (g_pads[0] && Used(g_pads[0]))) return;
+    if (!g_menus_pick) return;
+    Arrange("in the menus");
+    if (g_pads[0] && Used(g_pads[0])) return;
+    // (a made controller takes port 0 only while none of this PC's is plugged in)
+    bool nearby = LocalFirst() && (Nearby(0) || Nearby(1) || Nearby(2) || Nearby(3));
     for (int i = 1; i < 4; i++)
-        if (g_pads[i] && Used(g_pads[i])) {
-            std::swap(g_pads[0], g_pads[i]);
+        if (g_pads[i] && !(nearby && Remote(i)) && Used(g_pads[i])) {
+            SwapPorts(0, i);
             const char* name = SDL_GetGamepadName(g_pads[0]);
             LOGI("input: controller %d is used in the menus: it is controller 1 now (%s), controller 1 is %d", i + 1, name ? name : "", i + 1);
             return;
@@ -173,6 +240,7 @@ void Init() {
         for (int i = 0; i < count; i++) AddPad(ids[i]);
         SDL_free(ids);
     }
+    Arrange("at the start");
 }
 
 Pad Poll(int port) {
@@ -209,7 +277,8 @@ Pad Poll(int port) {
         }
     }
     if (app::kGame.pad) app::kGame.pad(port, p);
-    if (!g_test_pads.empty() && port >= 0 && port < 4) {  // (tests: what the title is handed for each port, when it changes)
+    static const bool real_test = std::getenv("S2_TEST_REAL_PADS") != nullptr;
+    if ((!g_test_pads.empty() || real_test) && port >= 0 && port < 4) {  // (tests: what the title is handed for each port, when it changes)
         static uint32_t before[4] = {};
         uint32_t now = uint32_t(p.buttons) | (p.analog[0] ? 0x100u : 0) | (p.analog[1] ? 0x200u : 0) | (p.analog[2] ? 0x400u : 0) | (p.analog[3] ? 0x800u : 0) | (p.connected ? 0x10000u : 0);
         if (now != before[port]) LOGI("input: test: port %d hands the game buttons %05X (was %05X)", port, now, before[port]);
