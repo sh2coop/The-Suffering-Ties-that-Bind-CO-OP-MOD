@@ -4,8 +4,11 @@ $proj = Split-Path -Parent $PSScriptRoot
 # the exe cannot be replaced while it runs: a game a test started is stopped, a game the player started is not
 $pidFile = Join-Path $proj "out/build/release/test.pid"
 $mine = if (Test-Path $pidFile) { [int](Get-Content $pidFile) } else { 0 }
+$hunt = Join-Path $proj "out\hunt"   # tools\huntpar.ps1: test games from a copy of their own, which a build does not touch
 foreach ($g in Get-Process Suffering2 -ErrorAction SilentlyContinue) {
+    $path = try { $g.Path } catch { "" }
     if ($g.Id -eq $mine) { Stop-Process -Id $g.Id -Force }
+    elseif ($path -and $path.StartsWith($hunt, [StringComparison]::OrdinalIgnoreCase)) { }
     else { "The game is running and no test started it (process $($g.Id)): not building."; "build exit 3"; exit 3 }
 }
 cmd /c "`"$proj\tools\dev.bat`" cmake --build out\build\release > `"$proj\build2.log`" 2>&1"

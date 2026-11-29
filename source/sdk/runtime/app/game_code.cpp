@@ -8,6 +8,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <cstdlib>
 #include <windows.h>
 #include <xinput.h>
 
@@ -581,6 +582,8 @@ void DeleteCompiler() {
     else LOGR("Game code: compiler folder deleted");
 }
 
+bool TestHidden() { return std::getenv("XBE_TEST_HIDDEN") != nullptr; }
+
 void CloseWindowWith(HWND hwnd, bool start) {
     g_start = start;
     if (g_progress.stage == Stage::Ready && g_delete_compiler) DeleteCompiler();
@@ -647,6 +650,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             g_compiler_bytes = CompilerBytes();
+            if (TestHidden()) {
+                CloseWindowWith(hwnd, true);
+                return 0;
+            }
             FlashWindow(hwnd, TRUE);
             return 0;
     }
@@ -672,12 +679,15 @@ HWND OpenWindow() {
     int h = r.bottom - r.top;
     int x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2;
     int y = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
+    // [local change, The Suffering: Ties That Bind] XBE_TEST_HIDDEN (a test of the hand-out folder's own build): the
+    // window is off screen and never in front, and the game starts by itself when the build is done (kBuildDone)
+    if (TestHidden()) x = -32000, y = -32000;
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, kGame.title, style, x, y, w, h, nullptr, nullptr, inst, nullptr);
     NONCLIENTMETRICSW metrics{sizeof(metrics)};
     SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, dpi);
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, LONG_PTR(CreateFontIndirectW(&metrics.lfMessageFont)));
     SetTimer(hwnd, 1, 50, nullptr);  // the controller is read with each repaint
-    ShowWindow(hwnd, SW_SHOW);
+    ShowWindow(hwnd, TestHidden() ? SW_SHOWNOACTIVATE : SW_SHOW);
     return hwnd;
 }
 
@@ -699,6 +709,10 @@ std::wstring CompileLogTail() {
 }
 
 void ShowFailure() {
+    if (TestHidden()) {  // (a hidden test reads logs\compile.log)
+        LOGE("Game code: preparing the game failed: %ls", g_failure.c_str());
+        return;
+    }
     std::wstring text = L"Preparing the game failed. " + g_failure;
     if (std::wstring tail = CompileLogTail(); !tail.empty()) text += L"\n\nThe last lines of the log:\n\n" + tail;
     text += L"\n\nThe full details are in logs\\compile.log.";

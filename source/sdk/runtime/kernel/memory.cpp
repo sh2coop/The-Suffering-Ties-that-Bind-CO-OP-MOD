@@ -1,3 +1,4 @@
+#include <atomic>
 #include "kernel/memory.h"
 
 #include <algorithm>
@@ -94,6 +95,9 @@ bool Commit(uint32_t va, uint32_t size) {
     return true;
 }
 
+static std::atomic<uint32_t> g_decommits{0};  // [local change, The Suffering: Ties That Bind]
+constexpr uint32_t kDecommitsKept = 256;
+static uint32_t g_decommit_at[kDecommitsKept][2];  // the last ranges, for a test (DecommitNumber)
 void Decommit(uint32_t va, uint32_t size) {
     if (InPhysical(va)) return;
     uint32_t first = va & ~(kPage - 1);
@@ -106,6 +110,17 @@ void Decommit(uint32_t va, uint32_t size) {
     mprotect(g_base + first, size_t(end - first), PROT_NONE);
 #endif
     for (uint64_t p = first; p < end; p += kPage) g_committed[size_t(p >> 12)] = 0;
+    g_decommit_at[g_decommits.load() % kDecommitsKept][0] = first;
+    g_decommit_at[g_decommits.load() % kDecommitsKept][1] = uint32_t(end - first);
+    g_decommits++;
+}
+uint32_t Decommits() { return g_decommits.load(); }
+bool DecommitNumber(uint32_t n, uint32_t& va, uint32_t& size) {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    uint32_t now = g_decommits.load();
+    if (n >= now || now - n > kDecommitsKept) return false;
+    va = g_decommit_at[n % kDecommitsKept][0], size = g_decommit_at[n % kDecommitsKept][1];
+    return true;
 }
 
 bool IsCommitted(uint32_t va) { return InPhysical(va) || g_committed[va >> 12] != 0; }

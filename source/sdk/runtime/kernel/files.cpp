@@ -333,6 +333,7 @@ bool ReadGameFile(const std::string& xbox_path, std::vector<uint8_t>& out) {
 // exports
 
 KERNEL_EXPORT(190, NtCreateFile, 9) {
+    GateBlocking gate_out;  // [local change, The Suffering: Ties That Bind] kernel/gate.h: the caller stands still while the disc or the hard disk is asked
     uint32_t handle_out = a[0], access = a[1], attrs = a[2], iosb = a[3], disposition = a[7], options = a[8];
     (void)access;
     uint32_t root;
@@ -436,6 +437,7 @@ KERNEL_EXPORT(190, NtCreateFile, 9) {
 }
 
 KERNEL_EXPORT(202, NtOpenFile, 6) {
+    GateBlocking gate_out;  // [local change, The Suffering: Ties That Bind] kernel/gate.h: the caller stands still while the disc or the hard disk is asked
     // same as create with FILE_OPEN
     uint32_t handle_out = a[0], attrs = a[2], iosb = a[3], options = a[5];
     uint32_t root;
@@ -559,6 +561,7 @@ KERNEL_EXPORT(211, NtQueryInformationFile, 5) {
 }
 
 KERNEL_EXPORT(226, NtSetInformationFile, 5) {
+    GateBlocking gate_out;  // [local change, The Suffering: Ties That Bind] kernel/gate.h: the caller stands still while the disc or the hard disk is asked
     uint32_t h = a[0], iosb = a[1], in = a[2], cls = a[4];
     auto f = FileFromHandle(h);
     if (!f) return kInvalidHandle;
@@ -659,6 +662,7 @@ KERNEL_EXPORT(218, NtQueryVolumeInformationFile, 5) {
 }
 
 KERNEL_EXPORT(207, NtQueryDirectoryFile, 10) {
+    GateBlocking gate_out;  // [local change, The Suffering: Ties That Bind] kernel/gate.h: the caller stands still while the disc or the hard disk is asked
     uint32_t h = a[0], event = a[1], apc = a[2], apc_ctx = a[3], iosb = a[4], out = a[5], len = a[6], cls = a[7],
              mask = a[8], restart = a[9];
     auto f = FileFromHandle(h);
@@ -708,6 +712,7 @@ KERNEL_EXPORT(207, NtQueryDirectoryFile, 10) {
 }
 
 KERNEL_EXPORT(210, NtQueryFullAttributesFile, 2) {
+    GateBlocking gate_out;  // [local change, The Suffering: Ties That Bind] kernel/gate.h: the caller stands still while the disc or the hard disk is asked
     std::string name = ReadAnsiString(R32(a[0] + 4));
     Target t = Resolve(name, R32(a[0]));
     std::error_code ec;
@@ -721,6 +726,7 @@ KERNEL_EXPORT(210, NtQueryFullAttributesFile, 2) {
 }
 
 KERNEL_EXPORT(195, NtDeleteFile, 1) {
+    GateBlocking gate_out;  // [local change, The Suffering: Ties That Bind] kernel/gate.h: the caller stands still while the disc or the hard disk is asked
     std::string host = ResolvePath(ReadAnsiString(R32(a[0] + 4)), R32(a[0]));
     std::error_code ec;
     if (host.empty() || !fs::remove(host, ec)) return kObjectNameNotFound;
@@ -728,6 +734,7 @@ KERNEL_EXPORT(195, NtDeleteFile, 1) {
 }
 
 KERNEL_EXPORT(198, NtFlushBuffersFile, 2) {
+    GateBlocking gate_out;  // [local change, The Suffering: Ties That Bind] kernel/gate.h: the caller stands still while the disc or the hard disk is asked
     if (auto f = FileFromHandle(a[0]))
         if (f->fp) std::fflush(f->fp);
     IoStatus(a[1], kSuccess, 0);

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <climits>
 #include <cstdio>
 #include <ctime>
 
@@ -126,22 +127,33 @@ void InitKernelData() {
 // [local change, The Suffering: Ties That Bind] the critical-section gate, see kernel/gate.h
 namespace {
 constexpr auto kGatePatience = std::chrono::milliseconds(3);
+constexpr auto kTurnPatience = std::chrono::milliseconds(100);  // turns (kernel/gate.h)
 
 struct Gate {
     struct Waiter {
         std::condition_variable cv;
         bool granted = false;
+        int priority = 0;  // the waiting thread's, as the title set it
     };
     std::mutex m;
     bool held = false;
     uint32_t holder = 0;         // the holding thread's id, for the log
     uint64_t tenure = 0;         // counts the times it was taken
     uint64_t stuck = ~0ull;      // a tenure that outlasted a waiter's patience: nobody waits for that one again
+    int stuck_times = 0;         // turns: how often that tenure has outlasted one (it is waited for three times)
     uint64_t gave_up = 0;
     std::deque<Waiter*> waiters;  // in the order they asked
+    std::atomic<int> top{INT_MIN};  // the highest priority among the waiting threads (INT_MIN: nobody waits)
+    std::atomic<int> ahead{0};      // turns: threads that went ahead without the gate and have not come to a stop since
+    std::condition_variable settled;
+    void Top() {  // (m held)
+        int t = INT_MIN;
+        for (Waiter* w : waiters) t = std::max(t, w->priority);
+        top = t;
+    }
 
     // true: the caller has the gate. false: its holder has kept it too long and the caller goes ahead without it.
-    bool Lock(uint32_t me) {
+    bool Lock(uint32_t me, bool turns, int priority) {
         std::unique_lock<std::mutex> lock(m);
         if (!held) {
             held = true;
@@ -149,22 +161,52 @@ struct Gate {
             tenure++;
             return true;
         }
-        if (tenure == stuck) return false;
+        // (Where the threads take turns a holder that has outlasted a waiter is waited for again, three times in all:
+        // each time the waiter then runs one stretch of its work beside the holder, not all of it.)
+        if (tenure == stuck && (!turns || stuck_times >= 3)) return false;
         thread_local Waiter w;
         w.granted = false;
+        w.priority = priority;
         waiters.push_back(&w);
-        if (w.cv.wait_for(lock, kGatePatience, [&] { return w.granted; })) {
+        Top();
+        // Where the threads take turns the holder is waited for longer: it comes to a wait of its own or to the end of
+        // its frame within milliseconds. (The 3 ms were made for a holder that sits in a loop inside a critical
+        // section until the waiter has done its work; with turns those loops give their turn up, GateYield. And a
+        // holder that draws a menu inside one critical section for 5 ms is no reason to run beside it.)
+        if (w.cv.wait_for(lock, turns ? kTurnPatience : kGatePatience, [&] { return w.granted; })) {
             holder = me;  // Unlock handed it over
             return true;
         }
         waiters.erase(std::find(waiters.begin(), waiters.end(), &w));
+        Top();
+        stuck_times = tenure == stuck ? stuck_times + 1 : 1;
         stuck = tenure;
         uint64_t n = ++gave_up;
         uint32_t other = holder;
         lock.unlock();
-        if (n <= 20 || n % 1000 == 0)
-            LOGI("gate: thread %X goes ahead, thread %X has stayed inside its critical sections for over %d ms (%llu times so far)", me,
-                 other, int(kGatePatience.count()), static_cast<unsigned long long>(n));
+        if (n <= 40 || n % 1000 == 0) {
+            // (where the holder is: the code addresses on its stack, nearest first. It runs on meanwhile, so this is a
+            // look, not a record; it has told every time so far which loop of the title's was the one.)
+            char where[160] = "";
+            for (auto& t : Threads()) {
+                if (t->id != other || !t->ctx) continue;
+                int k = 0, found = 0;
+                uint32_t esp = t->ctx->esp;
+                for (uint32_t i = 0; i < 160 && found < 10; i++) {
+                    uint32_t a = esp + i * 4;
+                    if (!mem::IsCommitted(a)) break;
+                    uint32_t v = R32(a);
+                    if (v < 0x11000 || v >= 0x2B0000) continue;
+                    k += std::snprintf(where + k, sizeof where - size_t(k), " %06X", v), found++;
+                }
+            }
+            if (turns)
+                LOGI("gate: thread %X goes ahead, thread %X has kept its turn for over %d ms without a wait (%llu times so far); it is at%s", me, other,
+                     int(kTurnPatience.count()), static_cast<unsigned long long>(n), where);
+            else
+                LOGI("gate: thread %X goes ahead, thread %X has stayed inside its critical sections for over %d ms (%llu times so far); it is at%s", me,
+                     other, int(kGatePatience.count()), static_cast<unsigned long long>(n), where);
+        }
         return false;
     }
     void Unlock() {
@@ -175,6 +217,7 @@ struct Gate {
         }
         Waiter* w = waiters.front();
         waiters.pop_front();
+        Top();
         tenure++;
         w->granted = true;
         w->cv.notify_one();
@@ -184,12 +227,54 @@ Gate g_gate;
 thread_local int t_sections = 0;    // critical sections this thread is inside
 thread_local int t_gate_out = 0;    // blocking calls it is in that gave the gate up
 thread_local bool t_gated = false;  // it has the gate
+thread_local bool t_turns = false;  // it is a title thread that keeps the gate for all its running (turns)
+thread_local bool t_ahead = false;  // it went ahead without the gate and has not come to a stop since
 
 uint32_t GateMe() {
     Thread* t = Current();
     return t ? t->id : 0;
 }
-void GateTake() { t_gated = g_gate.Lock(GateMe()); }
+// Turns (kernel/gate.h): on unless the setting thread_turns is false; S2_TURNS=0 or 1 says it for a test.
+bool Turns() {
+    static const bool on = [] {
+        const char* v = std::getenv("S2_TURNS");
+        bool yes = v ? std::atoi(v) != 0 : app::Get().thread_turns;
+        LOGR("gate: %s", yes ? "the title's threads take turns: one runs at a time, as on the console's one processor"
+                             : "the title's threads run side by side; only inside critical sections one runs at a time");
+        return yes;
+    }();
+    return on;
+}
+// The calling thread has come to a stop (or has the gate at last): it is no longer running ahead of the gate.
+void GateSettled() {
+    if (!t_ahead) return;
+    t_ahead = false;
+    {
+        std::lock_guard<std::mutex> lock(g_gate.m);
+        g_gate.ahead--;
+    }
+    g_gate.settled.notify_all();
+}
+// A thread that went ahead without the gate runs one stretch of the title's code. Whoever has the gate lets it come
+// to its stop before running on beside it (bounded like every wait here).
+void GateWaitForAhead() {
+    if (g_gate.ahead.load(std::memory_order_relaxed) <= 0) return;
+    std::unique_lock<std::mutex> lock(g_gate.m);
+    if (!g_gate.settled.wait_for(lock, kTurnPatience, [] { return g_gate.ahead.load() <= 0; }))
+        LOG_FIRST(8, "gate: thread %X waited %d ms for a thread that went ahead without the gate and runs on beside it", GateMe(), int(kTurnPatience.count()));
+}
+void GateTake() {
+    Thread* t = Current();
+    t_gated = g_gate.Lock(t ? t->id : 0, t_turns, t ? t->priority : 0);
+    if (!t_turns) return;
+    if (t_gated) {
+        GateSettled();
+        GateWaitForAhead();
+    } else if (!t_ahead) {
+        t_ahead = true;
+        g_gate.ahead++;
+    }
+}
 void GateGive() {
     if (!t_gated) return;
     t_gated = false;
@@ -198,33 +283,78 @@ void GateGive() {
 }  // namespace
 
 void GateEnterSection() {
+    if (t_turns) {  // (the thread has the gate already, or went ahead without it)
+        t_sections++;
+        return;
+    }
     if (t_sections++ == 0) GateTake();
 }
 void GateLeaveSection() {
     if (t_sections <= 0) return;  // left without entering: nothing of the gate's to give back
+    if (t_turns) {
+        t_sections--;
+        return;
+    }
     if (--t_sections == 0) GateGive();
 }
 bool GateTryEnterSection() {
+    if (t_turns) {
+        GateEnterSection();
+        return false;
+    }
     if (t_sections++ != 0) return false;
     GateTake();
     return true;
 }
 void GateTryFailed(bool outermost) {
+    if (t_turns) {
+        GateLeaveSection();
+        return;
+    }
     t_sections--;
     if (outermost) GateGive();
 }
 bool GateBeforeBlock() {
-    if (t_sections <= 0) return false;
+    if (!t_turns && t_sections <= 0) return false;
+    GateSettled();
     if (t_gate_out++ == 0) GateGive();
     return true;
 }
 void GateAfterBlock() {
-    if (t_gate_out > 0 && --t_gate_out == 0 && t_sections > 0) GateTake();
+    if (t_gate_out > 0 && --t_gate_out == 0 && (t_turns || t_sections > 0)) GateTake();
+}
+void GateYield() {
+    if (t_turns) {
+        GateGive();
+        std::this_thread::yield();
+        GateTake();
+    } else {
+        std::this_thread::yield();
+    }
+}
+void GateOffer() {
+    if (!t_turns || !t_gated) return;
+    Thread* t = Current();
+    int waiting = g_gate.top.load(std::memory_order_relaxed), mine = t ? t->priority : 0;
+    if (waiting <= mine) return;
+    LOG_FIRST(4, "gate: thread %X (priority %d) lets a waiting thread of priority %d in between two pieces of its work", t ? t->id : 0, mine, waiting);
+    GateGive();
+    GateTake();
+}
+void GateThreadStart() {
+    if (!Turns()) return;
+    t_turns = true;
+    GateTake();
+}
+void GateSettle() {
+    if (t_turns && t_gated) GateWaitForAhead();
 }
 void GateThreadExit() {
+    GateSettled();
     GateGive();
     t_sections = 0;
     t_gate_out = 0;
+    t_turns = false;
 }
 int GateDepth() { return t_sections; }
 
@@ -243,9 +373,39 @@ KERNEL_EXPORT(291, RtlInitializeCriticalSection, 1) {
     return 0;
 }
 
+// [local change, The Suffering: Ties That Bind] S2_SHAKE=<per mille for the title's main thread>,<per mille for its
+// other threads>[,<most microseconds>] (tests): before a title thread enters a critical section from outside any, it
+// now and then stands still for a random time (300 microseconds at most unless said). Which of two threads comes
+// first to memory they share without a lock is a matter of microseconds, and a test run repeats nearly the same
+// order every time. With the shake every run tries other orders: what goes wrong once in a hundred runs by itself
+// (the crash in the creature runs of 2026-11-29) is looked for in far fewer.
+static void Shake() {
+    struct Config {
+        int main = 0, others = 0, most = 300;
+    };
+    static const Config c = [] {
+        Config c;
+        if (const char* v = std::getenv("S2_SHAKE")) std::sscanf(v, "%d,%d,%d", &c.main, &c.others, &c.most);
+        if (c.most < 1) c.most = 1;
+        if (c.main || c.others) LOGR("shake: on: the main thread stands still before %d in 1000 of its critical sections, the other title threads before %d in 1000, for up to %d microseconds", c.main, c.others, c.most);
+        return c;
+    }();
+    if (!c.main && !c.others) return;
+    Thread* t = Current();
+    if (!t) return;
+    int rate = t->id == 0x14 ? c.main : c.others;  // (the title's main thread is the runtime's thread 14)
+    thread_local uint32_t seed = (t->id * 2654435761u) ^ uint32_t(std::chrono::steady_clock::now().time_since_epoch().count());
+    seed = seed * 1664525u + 1013904223u;
+    if (int((seed >> 10) % 1000) >= rate) return;
+    seed = seed * 1664525u + 1013904223u;
+    auto until = std::chrono::steady_clock::now() + std::chrono::microseconds((seed >> 8) % uint32_t(c.most) + 1);
+    while (std::chrono::steady_clock::now() < until) std::this_thread::yield();
+}
+
 KERNEL_EXPORT(277, RtlEnterCriticalSection, 1) {
     uint32_t cs = a[0];
     uint32_t me = Current()->ethread;
+    if (GateDepth() == 0) Shake();
     GateEnterSection();
     auto* lock_count = reinterpret_cast<int32_t*>(HostPtr(cs + 0x10));
     if (__atomic_add_fetch(lock_count, 1, __ATOMIC_SEQ_CST) == 0) {
@@ -384,7 +544,7 @@ KERNEL_EXPORT(99, KeDelayExecutionThread, 3) {
     };
     SuspendPoint();
     if (interval == 0) {
-        std::this_thread::yield();
+        GateYield();  // [local change, The Suffering: Ties That Bind] kernel/gate.h: a yield lets a waiting title thread in
         return kSuccess;
     }
     while (now() < deadline) {
@@ -962,7 +1122,7 @@ KERNEL_EXPORT(92, KeAlertResumeThread, 1) { return kimpl_KeResumeThread(ctx, a);
 
 KERNEL_EXPORT(238, NtYieldExecution, 0) {
     SuspendPoint();
-    std::this_thread::yield();
+    GateYield();  // [local change, The Suffering: Ties That Bind] kernel/gate.h
     return kSuccess;
 }
 

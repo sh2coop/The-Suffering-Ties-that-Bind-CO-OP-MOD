@@ -31,8 +31,11 @@ $rel = Join-Path $proj "out\build\release"
 # player started is left alone: the test does not run then.
 $pidFile = Join-Path $rel "test.pid"
 $mine = if (Test-Path $pidFile) { [int](Get-Content $pidFile) } else { 0 }
+$hunt = Join-Path $proj "out\hunt"   # tools\huntpar.ps1: hidden test games from a copy of their own, left alone here
 foreach ($g in Get-Process Suffering2 -ErrorAction SilentlyContinue) {
+    $path = try { $g.Path } catch { "" }
     if ($g.Id -eq $mine) { Stop-Process -Id $g.Id -Force }
+    elseif ($path -and $path.StartsWith($hunt, [StringComparison]::OrdinalIgnoreCase)) { }
     else { "The game is running and no test started it (process $($g.Id)): no test run."; exit 3 }
 }
 Start-Sleep -Milliseconds 500

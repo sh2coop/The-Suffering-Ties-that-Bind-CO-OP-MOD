@@ -362,6 +362,9 @@ using namespace d3d;
 // device
 
 HLE_STDCALL(Direct3D_CreateDevice, 6) {
+    // [local change, The Suffering: Ties That Bind] kernel/gate.h, turns: making the device takes a third of a second in which
+    // the calling thread runs none of the title's code (declared before this file's lock, taken back after it)
+    kernel::GateBlocking gate_out;
     XDK_REQUIRE("d3d", XDK_DATA(D3D_Device), XDK_DATA(D3D_pDevice), XDK_DATA(D3D_DirtyFlags),
                 XDK_DATA(D3D_DeferredTextureState), XDK_DATA(D3D_RenderState), XDK_DATA(D3D_Streams),
                 XDK_DATA(D3D_SimpleRenderStateEncode));
@@ -406,6 +409,7 @@ HLE_STDCALL(D3DDevice_Release, 0) { return 1; }
 // synchronisation, the renderer never runs behind
 
 HLE_STDCALL(D3D_BlockOnResource, 1) {
+    kernel::GateSettleLater settle;  // [local change, The Suffering: Ties That Bind] kernel/gate.h, turns
     uint32_t res = a[0];
     if (res && g_backend) {
         std::lock_guard<std::recursive_mutex> lock(g_lock);
@@ -443,6 +447,7 @@ HLE_WRAP(Lock2DSurface, 6) {
     }
 }
 HLE_STDCALL(D3DResource_BlockUntilNotBusy, 1) {
+    kernel::GateSettleLater settle;  // [local change, The Suffering: Ties That Bind] kernel/gate.h, turns
     if (a[0] && g_backend) {
         std::lock_guard<std::recursive_mutex> lock(g_lock);
         g_backend->WaitResource(a[0]);
@@ -453,6 +458,7 @@ HLE_STDCALL(D3DResource_BlockUntilNotBusy, 1) {
 // (resource): Lock2 of a vertex buffer or palette. The library waits on GPU time stamps, which the host does not keep
 // (BlockOnTime returns at once), so a title refilling a buffer would overwrite draws not yet taken.
 HLE_STDCALL(D3D_BlockOnNonSurfaceResource, 1) {
+    kernel::GateSettleLater settle;  // [local change, The Suffering: Ties That Bind] kernel/gate.h, turns
     if (a[0] && g_backend) {
         std::lock_guard<std::recursive_mutex> lock(g_lock);
         g_backend->WaitResource(a[0]);
@@ -471,6 +477,7 @@ HLE_STDCALL(D3DResource_IsBusy, 1) {
 }
 HLE_STDCALL(D3D_BlockOnTime, 2) { return 0; }
 HLE_STDCALL(D3DDevice_BlockOnFence, 1) {
+    kernel::GateSettleLater settle;  // [local change, The Suffering: Ties That Bind] kernel/gate.h, turns
     std::lock_guard<std::recursive_mutex> lock(g_lock);
     if (g_backend) g_backend->WaitFence(a[0]);
     return 0;
@@ -696,6 +703,10 @@ uint32_t PostBuffer() {
 }  // namespace
 
 HLE_STDCALL(D3DDevice_Swap, 1) {
+    // [local change, The Suffering: Ties That Bind] kernel/gate.h, turns: the end of a frame is where the main thread
+    // stands still (it waits for the frame before to be shown, then for the frame's time). The gate is given up
+    // before that, below, and taken back when the swap is done and this file's lock is let go: so declared first.
+    kernel::GateBlockingLater frame_end;
     uint32_t flags = a[0];
     LOG_FIRST(8, "d3d: Swap flags %X", flags);
     if (flags & (kSwapCopy | kSwapBypassCopy)) {
@@ -738,6 +749,7 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
         // the second step of a split swap: the buffer the title finished is shown and becomes the front buffer,
         // whose memory is drawn to next; the scene buffer and its depth buffer are the targets again
         uint32_t post = PostBuffer(), front = g_buffers[0];
+        frame_end.Out();
         if (g_backend) g_backend->Present(SurfaceOf(post));
         FramePresented();
         app::Pace();
@@ -754,6 +766,7 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
         SetDev(kDevSwapCount, n);
         return n;
     }
+    frame_end.Out();
     if (g_backend) g_backend->Present(SurfaceOf(g_buffers[1]));
     FramePresented();
     app::Pace();

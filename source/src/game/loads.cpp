@@ -32,6 +32,8 @@
 #include <cstdlib>
 
 #include "core/log.h"
+#include "kernel/gate.h"
+#include "kernel/kernel.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 
@@ -73,4 +75,22 @@ X86_FUNC(sub_001FC220) {
     SetLoadedAgain(word);
     LOGR("loads: resource %08X read as loading again right after it was marked loaded: the mark was lost between two threads and is put back",
          resource);
+}
+
+// The main thread's waits for the file thread that never pause (sdk\runtime\kernel\gate.h, turns).
+//
+// "While this resource's state is 'loading', look again": mov cl, [resource+0x0E]; and cl, 3; cmp cl, 2; jz back.
+// Thirteen loops of that kind (tools\spinloops.py), each with a [[hook]] in config\game.toml that calls this before
+// every look. On the console the file thread cuts in the moment its read is done; here the main thread gives its
+// turn up, and gets it back when the file thread has come to a stop of its own, that is with the whole of the
+// resource's "my data is here" done.
+void GameWaitsForLoad(X86Context&, uint8_t*) { kernel::GateYield(); }
+
+// ... and the loop at 0x15E890, "until the screen says it is ready, ask whether its resources are in" (0x13E890,
+// which asks the resource manager for each of them and calls nothing that waits).
+X86_EXTERN_FUNC(__imp__sub_0013E890);
+X86_FUNC(sub_0013E890) {
+    bool waiting = kernel::R32(ctx.esp) == 0x15E8A1;
+    __imp__sub_0013E890(ctx, base);
+    if (waiting) kernel::GateYield();
 }

@@ -32,6 +32,7 @@
 
 #include "core/input.h"
 #include "core/log.h"
+#include "kernel/gate.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 
@@ -448,6 +449,53 @@ struct Carry {
 };
 Carry g_carry;
 
+// The template a Player of this level is made from as a man. A Player's object changes its template with his form:
+// the end of a change (0x45890) asks 0x2B2C0 for the template of the form he goes into and gives it to his object
+// (0x184F10), and reads his two body definitions from it anew (0x26180: his properties 0x8B and 0x8A, kept at Player
+// +0x768 and +0x76C). The forms are his property 0x11F, a list of definitions: the first is the man (0x2AF30: number
+// 0 on the way back), the others the creature's looks by his morality; a definition's property 0 is the Player
+// template. (The list is the template's own: the man's template lists the creature's looks, a creature's template
+// lists the man alone.) So while Player 1 is the creature his object's template is the creature's (in the streets
+// level 3280 for the red one, with the man's 3291), and a Player made from it is a man in his states with the
+// creature's body
+// definition, and is handed the creature's things at his making (0x1F2E0 calls 0x1EE80: a Breakable with the
+// creature's light, a sound). Player 2 and the two stand-in bodies were made from Player 1's template as it stood:
+// after a save in creature form (Player 2 is taken out for a save and made again) there were four creature lights,
+// one of them on Player 2, and his body was drawn wrong (seen 2026-11-29, runs light4_save and light8_asked).
+uint32_t ClassOfTemplate(uint32_t index);
+uint32_t ClassOf(uint32_t object);
+uint32_t HumanTemplate(X86Context& ctx) {
+    uint32_t now = kernel::R32(g_player_object + kTemplateWord) & 0xFFFF, found = 0;
+    uint32_t props = mem::Spans(g_player_object, 0xF0) ? kernel::R32(g_player_object + 0xEC) : 0, table = kernel::R32(0x384BA4);
+    uint32_t ecx = ctx.ecx, eax = ctx.eax, edx = ctx.edx;
+    // (his object has the creature's template from the end of his change into it to the end of his change back:
+    // while the creature's state, 0x80000 of his +0xBC, is set)
+    bool creature = g_player && mem::Spans(g_player, 0xC0) && (kernel::R32(g_player + 0xBC) & 0x80000);
+    if (!creature) return now;
+    if (props && mem::IsCommitted(props) && table) {
+        ctx.ecx = props;
+        uint32_t at = kernel::CallGuest(ctx, kernel::R32(kernel::R32(props) + 8), {0x11F, 0});
+        uint32_t form = at && mem::Spans(at, 4) ? kernel::R32(at) : 0xFFFFFFFF;
+        ctx.ecx = table;
+        uint32_t record = form < 0x10000 ? kernel::CallGuest(ctx, 0x113E0, {form}) : 0;
+        uint32_t its = record && mem::Spans(record, 8) ? kernel::R32(record + 4) : 0;
+        if (its && mem::IsCommitted(its)) {
+            ctx.ecx = its;
+            uint32_t value = kernel::CallGuest(ctx, kernel::R32(kernel::R32(its) + 8), {0, 0xFFFFFFFF});
+            uint32_t t = value && mem::Spans(value, 4) ? kernel::R32(value) : 0;
+            if (t && t < 0x10000 && ClassOfTemplate(t) == ClassOf(g_player_object)) found = t;
+        }
+    }
+    ctx.ecx = ecx, ctx.eax = eax, ctx.edx = edx;
+    static uint32_t said_now = 0xFFFFFFFF, said_found = 0xFFFFFFFF;
+    if (said_now != now || said_found != found) {
+        said_now = now, said_found = found;
+        if (!found) LOGR("coop: Player 1 is the creature and the man's template was not found among his forms: a new Player is made from his template as it is (%u)", now);
+        else LOGI("coop: Player 1 is the creature (his template is %u now): a new Player is made from the man's template, %u", now, found);
+    }
+    return found ? found : now;
+}
+
 void SpawnSecond(X86Context& ctx) {
     static uint32_t matrix = mem::AllocSystem(64);
     std::memcpy(kernel::HostPtr(matrix), kernel::HostPtr(g_player_object + kMatrix), 64);
@@ -462,7 +510,7 @@ void SpawnSecond(X86Context& ctx) {
         std::memcpy(kernel::HostPtr(matrix), g_return.matrix, 64);
         std::memcpy(pos, g_return.matrix + 0x30, 12);
     }
-    uint32_t tmpl = kernel::R32(g_player_object + kTemplateWord) & 0xFFFF;
+    uint32_t tmpl = HumanTemplate(ctx);
     LOGI("coop: spawning a second object from template %u at %.2f %.2f %.2f", tmpl, pos[0], pos[1], pos[2]);
     logx::Flush();
     g_second_object = kernel::CallGuest(ctx, kSpawn, {g_player_object, matrix, 0, tmpl});
@@ -1415,6 +1463,7 @@ void TestSounds(X86Context& ctx);
 void TestGoto(X86Context& ctx);
 void TestHold(X86Context& ctx);
 void VisionStep(X86Context& ctx);
+void LightsRecord();
 
 // The game's own extra view camera (a security monitor's, or the one an effect looks through) has to be the second
 // in the view's list: the engine looks for it there, by number, in two places (0x1C2246 takes its texture for the
@@ -1823,7 +1872,7 @@ void SpawnDouble(X86Context& ctx, int which) {
     if (!owner) return;
     static uint32_t matrix = mem::AllocSystem(64);
     std::memcpy(kernel::HostPtr(matrix), kernel::HostPtr(owner + kMatrix), 64);
-    uint32_t tmpl = kernel::R32(owner + kTemplateWord) & 0xFFFF, ecx = ctx.ecx;
+    uint32_t tmpl = HumanTemplate(ctx), ecx = ctx.ecx;  // (the man's, also while Player 1 is the creature)
     uint32_t count = kernel::R32(kObjectManager + kPlayerCount);
     g_double_spawning = true;
     uint32_t object = kernel::CallGuest(ctx, kSpawn, {owner, matrix, 0, tmpl});
@@ -2605,6 +2654,16 @@ void Frame(X86Context& ctx) {
     Session(ctx, g_wanted);
     FillGuns(ctx);
     VisionStep(ctx);
+    LightsRecord();
+    {   // tests: S2_TEST_CRASH=<frame>: the game stops at that frame with a write to nowhere (the crash handler's
+        // log and dump, with the game's own memory in it)
+        static const uint64_t crash_at = std::getenv("S2_TEST_CRASH") ? uint64_t(std::atoll(std::getenv("S2_TEST_CRASH"))) : 0;
+        if (crash_at && g_frames == crash_at) {
+            LOGR("test: a crash is made at frame %llu", static_cast<unsigned long long>(g_frames));
+            logx::Flush();
+            kernel::W32(0, 0xC0DE);
+        }
+    }
     // tests: S2_TEST_GOD=1: nothing hurts Player 1 (the game's own mark, +0x1E of anything with health), for long
     // scripted runs into a level
     static const bool god = std::getenv("S2_TEST_GOD") != nullptr;
@@ -3705,6 +3764,17 @@ std::map<uint32_t, RageMade> g_rage_generators;  // the Object Generators they h
 std::map<uint32_t, RageMade> g_rage_pictures;  // the pictures those have made
 std::map<uint32_t, int> g_rage_last;           // whose a layer or an Event Manager's pictures last were (kept while they go)
 bool g_vision_inside = false;                  // the colour routine is running
+// A game that was saved in creature form puts the creature back with his picture on: his way in is never seen, so
+// nothing says which Event Manager his set is or what it switched on (run light13_load_walk, 2026-11-29: the colour
+// lay over both views until the form ended). Such a player's set gets a name of its own, and while he is the only
+// one, the colour layers and the generators' pictures that nobody was seen to switch on are taken as his.
+constexpr uint32_t kUnseenSet[2] = {0xFFFFFF01, 0xFFFFFF02};
+bool Unseen(uint32_t set) { return set == kUnseenSet[0] || set == kUnseenSet[1]; }
+// the one player who is the creature without his way in having been seen (0 or 1), else -1
+int UnseenCreature() {
+    bool a = g_rage_manager[0] == kUnseenSet[0], b = g_rage_manager[1] == kUnseenSet[1];
+    return a == b ? -1 : a ? 0 : 1;
+}
 
 bool VisionOff() {
     static const bool off = std::getenv("S2_COOP_WHOLE_VISION") != nullptr;
@@ -3857,7 +3927,7 @@ bool RageDrops(X86Context& ctx, uint32_t from, uint32_t to, uint32_t id) {
     }
     if (kind == 3 && other && InRage(other) && RageHas(g_rage_relays, to)) {
         uint32_t own = g_rage_manager[who];
-        bool apart = own && own != g_rage_manager[1 - who];
+        bool apart = own && !Unseen(own) && own != g_rage_manager[1 - who];
         static int said = 0;
         if (said++ < 40)
             LOGI("vision: Player %d's %s is not handed to the relay %08X (the other player is in his rage)%s", who + 1, kRageNames[kind], to,
@@ -3900,9 +3970,12 @@ void RageLearn(uint32_t to, uint32_t record) {
 // an object is about to make another from a template (the hook of 0x18C370): the Event Manager of the maker when it
 // is one of those generators, else 0
 uint32_t RageGenerator(uint32_t object) {
-    if (g_rage_generators.empty()) return 0;
     auto it = g_rage_generators.find(object);
-    if (it == g_rage_generators.end()) return 0;
+    if (it == g_rage_generators.end()) {
+        // (a generator nobody was seen to switch on, while a creature is there whose way in was not seen: his)
+        int unseen = UnseenCreature();
+        return unseen >= 0 && object && mem::Spans(object, 0x110) && ClassOf(object) == kGeneratorClass ? kUnseenSet[unseen] : 0;
+    }
     if (!mem::Spans(object, 0x110) || kernel::R16(object + 0xE6) != it->second.handle || ClassOf(object) != kGeneratorClass) {
         g_rage_generators.erase(it);
         return 0;
@@ -3955,7 +4028,13 @@ int RagePictureHalf(uint32_t manager, uint32_t index) {
 int LayerHalf(uint32_t layer) {
     if (VisionOff() || !TwoViews()) return 0;
     auto it = g_rage_layers.find(layer);
-    if (it == g_rage_layers.end()) return 0;  // (a story moment's: the whole frame's)
+    if (it == g_rage_layers.end()) {
+        // (a story moment's: the whole frame's. Or the layer of a creature whose way in was not seen: his.)
+        int unseen = UnseenCreature();
+        if (unseen >= 0) g_rage_last[layer] = unseen + 1;
+        else if (g_rage_last.count(layer) && mem::Spans(layer, 0x20) && kernel::R32(layer + 0x14) == 5) return g_rage_last[layer];  // (going: still his)
+        return unseen >= 0 ? unseen + 1 : 0;
+    }
     int mask = RageMask(it->second, false);
     if (mask) g_rage_last[layer] = mask;  // (kept while it goes, after the last of them has begun to change back)
     else mask = g_rage_last[layer];
@@ -4010,6 +4089,19 @@ void VisionStep(X86Context& ctx) {
         if (g_rage_ids[0] != 0x460 || g_rage_ids[1] != 0x461 || g_rage_ids[2] != 0x462)
             LOGI("vision: this level's Player names his rage messages %X, %X and %X", g_rage_ids[0], g_rage_ids[1], g_rage_ids[2]);
     }
+    // A player who is the creature, with no way in told and no set of his own: put back from a saved game.
+    for (int who = 0; who < 2; who++) {
+        uint32_t player = RagePlayer(who);
+        bool creature = player && (Form(player) & 0x80000);  // (the creature, or changing back)
+        if (player && IsCreature(player) && !g_rage_open[who] && !g_rage_manager[who]) {
+            g_rage_manager[who] = kUnseenSet[who];
+            LOGI("vision: Player %d is the creature and his way in was not seen (a game saved in creature form): the colour and the pictures nobody was seen to switch on are his until it ends",
+                 who + 1);
+        } else if (!creature && Unseen(g_rage_manager[who])) {
+            g_rage_manager[who] = 0;
+            LOGI("vision: Player %d, whose way in was not seen, is the creature no more", who + 1);
+        }
+    }
     // Player 2 told of his way in and is in no form any more, with no way out told (he was taken out of the level in
     // the middle of it): his Event Manager is told that it is over, unless Player 1 is in his rage with the same one.
     if (g_rage_open[1] && !Form(RagePlayer(1))) {
@@ -4017,7 +4109,7 @@ void VisionStep(X86Context& ctx) {
             bool shared = g_rage_manager[0] == g_rage_manager[1] && InRage(g_player);
             LOGI("vision: Player 2 is in no form any more and never told of his way out: %s",
                  !g_rage_manager[1] ? "no Event Manager had heard of it" : shared ? "Player 1 is in his rage with the same Event Manager" : "his Event Manager is told that it is over");
-            if (g_rage_manager[1] && !shared && !g_rage_filters.empty()) RageHand(ctx, g_rage_filters[0], g_rage_manager[1], kRageOver);
+            if (g_rage_manager[1] && !Unseen(g_rage_manager[1]) && !shared && !g_rage_filters.empty()) RageHand(ctx, g_rage_filters[0], g_rage_manager[1], kRageOver);
             g_rage_open[1] = false, g_rage_gone = 0;
         }
     } else {
@@ -4110,6 +4202,401 @@ X86_FUNC(sub_001A6BF0) {
     gpu::g_clip_half = game_coop::BlurHalf();
     __imp__sub_001A6BF0(ctx, base);
     gpu::g_clip_half = 0;
+}
+
+// ---- the creature's own light ----------------------------------------------------------------------------------------
+// The creature glows: the ground, the walls and the people near it are lit in its colour. That is a real light in the
+// level. When a Player becomes the creature, 0x1EE80 (this = the Player) makes the objects his property 0x11E lists
+// and hangs them on the bones his body in use names for them (0x459F0, the end of his change; the routine also runs
+// at every Player's making, 0x1F481, where a man's body names none). One of them is a Breakable (25965148) that
+// makes a Decorative FX (1FDD42BF) at once, and that makes a Follower Object and a Light (class 7DFFD694) a frame
+// later: red for a Torque who has done evil (in the streets level templates 4171, 4177 and 4174), yellow for one who
+// has done neither (4176, 4175, 4170).
+//   - A Light object's class part (object +0x60: 0x14 bytes, methods 0x3590E0, its object at +4) holds the renderer's
+//     light at +8 (0x5C bytes, methods 0x34A938: made by the light manager's 0x1B1630 at the part's start 0x21B060
+//     and set up from the object's properties by 0x21A5E0; its flags +0x0C, its colour +0x10, its place +0x28, the
+//     number of nodes that have it +0x34).
+//   - Everything that is lit has a node in the light manager 0x396D14 (0x62 bytes; an object's at its +0xC0, a piece
+//     of the world's at its +0x54) with the twelve lights that matter most to it (+0x12 on: 0x1B1100 puts a light in,
+//     by its brightness there) and two ambient lights (+0x42). The lists are kept from frame to frame.
+//   - Each time a thing is drawn its lights are written out for that draw (0x1B61C0 for an object, 0x1CF220 for a
+//     piece of the world): 0x209880 (the most there may be, the light set, a main light, the ambient colour, the
+//     node, flags, the place, -, a matrix) copies the node's lights into the node's light set (0x254 bytes: the
+//     ambient colour, their number at +0x0C, eight lights of 0x44 bytes from +0x10), and the vertex program is given
+//     them from there (0x1E4900 counts them by kind, 0x1E4210 writes place and colour to its constants 0x68 on).
+// The view's cameras are drawn one after the other, Player 2's first, so a light set is written once for each view.
+// The owner, 2026-11-29, asked "the creature gives off its own coloured light, so the other player still sees red on
+// the ground and walls near it. Should that go too?": "yeah that can be gone".
+//   - What 0x1EE80 makes for a player who is the creature, and what those things make, is noted as his creature's
+//     (the hook of 0x18C370, the engine's "make an object from a template"); the Lights among them are his
+//     creature's lights. A creature that a saved game puts back is not seen being made: its Lights are found on his
+//     body by how the objects hang together (CreatureLightsOnBody).
+//   - While the other player's view is drawn, the renderer's light of such a Light is taken out of the node's list
+//     for the length of 0x209880 and put back: that view's light sets are written without it, the lights after it
+//     move up, and nothing the engine keeps is changed.
+//   - The creature's own body keeps its light in both views (my choice: it is the creature's look, and the question
+//     was about the ground and the walls). S2_COOP_LIGHT_BODY=0 takes it from the body as well (tests).
+//   - Left as it is: where shadows fall. A thing's shadow is thrown away from its brightest light (0x1B5180 and
+//     0x1B51C0 ask the node, 0x1B12B0 and 0x1B18D0, and the node keeps the answer for both views): beside a creature
+//     the other player's shadow still falls away from it. And the white flash of the change itself is another light,
+//     seen by both.
+//   S2_COOP_SHARED_LIGHT=1: as up to version 75 (tests). S2_TEST_LIGHTS=<frame>: every light of the level and every
+//   light set written in that frame. S2_TEST_LIGHT_OBJECTS=<frame>: the Light objects and what is near the players.
+namespace game_coop {
+constexpr uint32_t kLightClass = 0x7DFFD694, kLightPartMethods = 0x3590E0, kLightMethods = 0x34A938;
+struct CreatureThing {
+    uint32_t handle = 0;  // the object's own handle
+    int who = 0;          // whose creature it was made for
+};
+std::map<uint32_t, CreatureThing> g_creature_things;  // what was made for a player's creature, and what those made
+std::vector<uint32_t> g_creature_lights;              // the Light objects among them
+int g_creature_making = -1;                           // 0x1EE80 is making the creature's things of this player
+int g_creature_inside = -1;                           // one of them is being made: what is made inside it is his too
+uint32_t g_lights_out[2][4] = {};                     // the renderer's lights that are left out of each player's view
+int g_lights_out_n[2] = {};
+uint32_t g_lights_body[2] = {};                       // the body such a light belongs to (its object), by the view it is left out of
+uint64_t g_lights_frame = ~0ull;                      // the frame those were worked out in
+uint32_t g_lights_left[2] = {};                       // the record: light sets written without one since its last line, by view
+uint32_t g_lights_player = 0;                         // the Player 1 all of this was noted for
+
+bool SharedLight() {
+    static const bool on = std::getenv("S2_COOP_SHARED_LIGHT") != nullptr;
+    return on;
+}
+bool ObjectThere(uint32_t object, uint32_t handle) {
+    if (!object || !handle || !mem::Spans(object, 0x110) || kernel::R16(object + 0xE6) != handle) return false;
+    uint32_t table = kernel::R32(kObjectManager + 0x0C);
+    return table && handle < kernel::R32(kObjectManager + 0x14) && kernel::R32(table + handle * 6) == object;
+}
+// whose creature a thing was made for, or -1
+int CreatureThingOf(uint32_t object) {
+    if (!object || g_creature_things.empty()) return -1;
+    auto it = g_creature_things.find(object);
+    if (it == g_creature_things.end()) return -1;
+    if (!ObjectThere(object, it->second.handle)) {
+        g_creature_things.erase(it);
+        return -1;
+    }
+    return it->second.who;
+}
+// the engine is about to make an object for this owner (the hook of 0x18C370): whose creature's thing it will be, or -1
+int CreatureMaking(uint32_t owner) {
+    if (g_creature_inside >= 0) return g_creature_inside;
+    if (g_creature_making >= 0 && owner && owner == (g_creature_making ? g_second_object : g_player_object)) return g_creature_making;
+    return CreatureThingOf(owner);
+}
+// ... and has made it
+void CreatureMade(uint32_t object, int who) {
+    if (!object || who < 0 || !mem::Spans(object, 0x110)) return;
+    if (g_creature_things.size() > 96) {  // (those that are gone)
+        for (auto it = g_creature_things.begin(); it != g_creature_things.end();) it = ObjectThere(it->first, it->second.handle) ? std::next(it) : g_creature_things.erase(it);
+        if (g_creature_things.size() > 96) g_creature_things.clear();
+    }
+    g_creature_things[object] = {kernel::R16(object + 0xE6), who};
+    uint32_t cls = ClassOf(object);
+    if (cls == kLightClass && std::find(g_creature_lights.begin(), g_creature_lights.end(), object) == g_creature_lights.end()) g_creature_lights.push_back(object);
+    LOGI("light: made for Player %d's creature: object %08X of class %08X, template %u%s", who + 1, object, cls, kernel::R32(object + kTemplateWord) & 0xFFFF,
+         cls == kLightClass ? ": its light" : "");
+}
+// the renderer's light of a Light object, or 0
+uint32_t RendererLight(uint32_t object) {
+    uint32_t part = kernel::R32(object + kClassObject);
+    if (!part || !mem::Spans(part, 0x14) || kernel::R32(part) != kLightPartMethods || kernel::R32(part + 4) != object) return 0;
+    uint32_t light = kernel::R32(part + 8);
+    return light && mem::Spans(light, 0x5C) && kernel::R32(light) == kLightMethods ? light : 0;
+}
+// The Lights that hang on a creature's body, found by how the objects hang together: a game that was saved in
+// creature form puts them back from the save, and nothing is seen being made (run light10_load: Player 1 came back
+// as the creature with his light, and it lit both views).
+//   - A Player's skeleton (his object +0xE8) lists what is fixed to his bones (0x18AD50: entries of 0x8A bytes at
+//     +0x128 with the object's handle at +4, their number at +0x130).
+//   - The creature's Breakable among them is the root of a chain of objects made together (0x1BAB50: the root's node
+//     at its object +0x104, the handles of the others at node +0x0A, their number at +0x12): its Decorative FX.
+//   - A Decorative FX has a Follower Object (0x1263D0: its handle at the FX's part +0x0C), and the Follower carries
+//     what the FX is decorated with (0xFC370: handles at the Follower's part +0x62, their number at +0x6A): the Light.
+uint32_t ObjectByHandle(uint32_t h) {
+    uint32_t table = kernel::R32(kObjectManager + 0x0C);
+    if (!table || !h || h >= kernel::R32(kObjectManager + 0x14) || !mem::Spans(table + h * 6, 5)) return 0;
+    uint32_t object = kernel::R32(table + h * 6);
+    return object >= 0x10000 && mem::Spans(object, 0x110) && kernel::R16(object + 0xE6) == h ? object : 0;
+}
+void CreatureLightsOnBody(int who) {
+    uint32_t player = RagePlayer(who), object = who ? g_second_object : g_player_object;
+    if (!player || !object || !mem::Spans(player, 0xC0) || !(kernel::R32(player + 0xBC) & 0x80000) || !mem::Spans(object, 0x110)) return;
+    uint32_t skeleton = kernel::R32(object + 0xE8);
+    if (!skeleton || !mem::Spans(skeleton, 0x134)) return;
+    uint32_t fixed = kernel::R32(skeleton + 0x128), fixed_n = kernel::R32(skeleton + 0x130);
+    if (!fixed || fixed_n > 64 || !mem::Spans(fixed, fixed_n * 0x8A)) return;
+    for (uint32_t i = 0; i < fixed_n; i++) {
+        uint32_t root = ObjectByHandle(kernel::R16(fixed + i * 0x8A + 4));
+        if (!root || ClassOf(root) != 0x25965148) continue;  // (a Breakable)
+        uint32_t node = kernel::R32(root + 0x104);
+        if (!node || !mem::Spans(node, 0x19)) continue;
+        uint32_t chain = kernel::R32(node + 0x0A), chain_n = kernel::R32(node + 0x12);
+        if (!chain || chain_n > 32 || !mem::Spans(chain, chain_n * 2)) continue;
+        for (uint32_t m = 0; m < chain_n; m++) {
+            uint32_t fx = ObjectByHandle(kernel::R16(chain + m * 2));
+            if (!fx || ClassOf(fx) != 0x1FDD42BF) continue;  // (a Decorative FX)
+            uint32_t fx_part = kernel::R32(fx + kClassObject);
+            uint32_t follower = fx_part && mem::Spans(fx_part, 0x0F) ? ObjectByHandle(kernel::R16(fx_part + 0x0C)) : 0;
+            if (!follower || ClassOf(follower) != 0x89B21D6D) continue;  // (a Follower Object)
+            uint32_t carrier = kernel::R32(follower + kClassObject);
+            if (!carrier || !mem::Spans(carrier, 0x6D)) continue;
+            uint32_t carried = kernel::R32(carrier + 0x62), carried_n = kernel::R32(carrier + 0x6A);
+            if (!carried || carried_n > 32 || !mem::Spans(carried, carried_n * 2)) continue;
+            for (uint32_t k = 0; k < carried_n; k++) {
+                uint32_t light = ObjectByHandle(kernel::R16(carried + k * 2));
+                if (!light || ClassOf(light) != kLightClass || CreatureThingOf(light) == who) continue;
+                g_creature_things[light] = {kernel::R16(light + 0xE6), who};
+                if (std::find(g_creature_lights.begin(), g_creature_lights.end(), light) == g_creature_lights.end()) g_creature_lights.push_back(light);
+                LOGI("light: found on the body of Player %d's creature, not seen being made (put back from a saved game): object %08X of class %08X, template %u: its light", who + 1,
+                     light, kLightClass, kernel::R32(light + kTemplateWord) & 0xFFFF);
+            }
+        }
+    }
+}
+// The lights that are left out of each player's view, worked out once a frame at the first light set that is
+// written in it.
+void LightsOut() {
+    g_lights_frame = g_frames;
+    static const bool body = !(std::getenv("S2_COOP_LIGHT_BODY") && std::atoi(std::getenv("S2_COOP_LIGHT_BODY")) == 0);
+    uint32_t was[2][4];
+    int was_n[2] = {g_lights_out_n[0], g_lights_out_n[1]};
+    std::memcpy(was, g_lights_out, sizeof was);
+    g_lights_out_n[0] = g_lights_out_n[1] = 0;
+    g_lights_body[0] = g_lights_body[1] = 0;
+    if (g_lights_player != g_player) {  // another level, or none
+        g_lights_player = g_player;
+        g_creature_things.clear(), g_creature_lights.clear();
+    }
+    bool apart = !SharedLight() && TwoViews();  // (one view, or one player: every light is everybody's)
+    if (apart) CreatureLightsOnBody(0), CreatureLightsOnBody(1);
+    for (size_t i = 0; apart && i < g_creature_lights.size();) {
+        uint32_t object = g_creature_lights[i];
+        int who = CreatureThingOf(object);
+        if (who < 0) {
+            g_creature_lights.erase(g_creature_lights.begin() + i);
+            continue;
+        }
+        i++;
+        uint32_t light = RendererLight(object);
+        int view = 1 - who;  // (the other player's)
+        if (!light || g_lights_out_n[view] >= 4) continue;
+        g_lights_out[view][g_lights_out_n[view]++] = light;
+        uint32_t owner = who ? g_second_object : g_player_object;
+        if (body && owner && mem::Spans(owner, 0x110)) g_lights_body[view] = owner;
+    }
+    for (int view = 0; view < 2; view++) {
+        if (g_lights_out_n[view] == was_n[view] && !std::memcmp(was[view], g_lights_out[view], sizeof(uint32_t) * was_n[view])) continue;
+        for (int i = 0; i < g_lights_out_n[view]; i++) {
+            uint32_t light = g_lights_out[view][i];
+            LOGI("light: left out of Player %d's view from frame %llu: the light %08X of Player %d's creature (number %u, flags %X, colour %.2f %.2f %.2f, at %.1f %.1f %.1f, in %d nodes)",
+                 view + 1, (unsigned long long)g_frames, light, 2 - view, kernel::R32(light + 8), kernel::R32(light + 0x0C), ReadF(light + 0x10), ReadF(light + 0x14),
+                 ReadF(light + 0x18), ReadF(light + 0x28), ReadF(light + 0x2C), ReadF(light + 0x30), int(kernel::R32(light + 0x34)));
+        }
+        if (!g_lights_out_n[view] && was_n[view]) LOGI("light: nothing is left out of Player %d's view any more (frame %llu)", view + 1, (unsigned long long)g_frames);
+    }
+}
+// A node's list with the lights of the other player's creature out of it, for as long as this lives.
+struct LightsLeftOut {
+    uint32_t slot[12], light[12];
+    int n = 0;
+    explicit LightsLeftOut(uint32_t node) {
+        if (g_lights_frame != g_frames) LightsOut();
+        int view = g_screen_pass ? 1 : 0;
+        if (!g_lights_out_n[view] || !node || !mem::Spans(node, 0x62)) return;
+        if (g_lights_body[view] && kernel::R32(g_lights_body[view] + 0xC0) == node) return;  // (the creature's own body: its node as it is now)
+        for (uint32_t at = node + 0x12; at < node + 0x42; at += 4) {
+            uint32_t have = kernel::R32(at);
+            if (!have) continue;
+            for (int i = 0; i < g_lights_out_n[view]; i++)
+                if (g_lights_out[view][i] == have) {
+                    slot[n] = at, light[n++] = have;
+                    kernel::W32(at, 0);
+                    break;
+                }
+        }
+        if (n) g_lights_left[view]++;
+    }
+    ~LightsLeftOut() {
+        for (int i = 0; i < n; i++) kernel::W32(slot[i], light[i]);
+    }
+    LightsLeftOut(const LightsLeftOut&) = delete;
+    LightsLeftOut& operator=(const LightsLeftOut&) = delete;
+};
+// tests: S2_TEST_LIGHT_OBJECTS=<frame>: every Light object of the level at that frame, with its class part's words,
+// who it tells (its listeners) and whose creature's it is noted as
+void LightObjectsDump() {
+    static const uint64_t at = std::getenv("S2_TEST_LIGHT_OBJECTS") ? uint64_t(std::atoll(std::getenv("S2_TEST_LIGHT_OBJECTS"))) : 0;
+    if (!at || g_frames != at) return;
+    uint32_t table = kernel::R32(kObjectManager + 0x0C), entries = std::min<uint32_t>(kernel::R32(kObjectManager + 0x14), 0x4000);
+    auto named = [&](uint32_t h) {
+        char text[96];
+        uint32_t o = table && h && h < entries ? kernel::R32(table + h * 6) : 0;
+        if (!o || !mem::Spans(o, 0x110) || kernel::R16(o + 0xE6) != h) std::snprintf(text, sizeof text, "%X: nothing", h);
+        else std::snprintf(text, sizeof text, "%X: %08X class %08X template %u", h, o, ClassOf(o), kernel::R32(o + kTemplateWord) & 0xFFFF);
+        return std::string(text);
+    };
+    for (uint32_t i = 1; table && i < entries && mem::IsCommitted(table + i * 6 + 4); i++) {
+        uint32_t object = kernel::R32(table + i * 6);
+        if (object < 0x10000 || !mem::Spans(object, 0x110) || kernel::R16(object + 0xE6) != i) continue;
+        uint32_t cls = ClassOf(object);
+        // (the Lights, the Decorative FX and the Follower Objects, and whatever else is within three metres of a player)
+        bool near = false;
+        for (uint32_t p : {g_player_object, g_second_object}) {
+            float d2 = 0;
+            for (int k = 0; p && k < 3; k++) d2 += (ReadF(object + kPosition + k * 4) - ReadF(p + kPosition + k * 4)) * (ReadF(object + kPosition + k * 4) - ReadF(p + kPosition + k * 4));
+            near = near || (p && d2 < 9.0f);
+        }
+        if (cls != kLightClass && cls != 0x1FDD42BF && cls != 0x89B21D6D && !near) continue;
+        uint32_t part = kernel::R32(object + kClassObject);
+        std::string tells;
+        for (uint32_t to : Listeners(object)) tells += " [" + named(kernel::R16(to + 0xE6)) + "]";
+        std::string words;
+        char one[16];
+        for (uint32_t w = 0; part && mem::Spans(part, 0x60) && w < 0x60; w += 4) std::snprintf(one, sizeof one, " %08X", kernel::R32(part + w)), words += one;
+        words += " | object +C0:";
+        for (uint32_t w = 0xC0; w < 0x114; w += 4) std::snprintf(one, sizeof one, " %08X", kernel::R32(object + w)), words += one;
+        LOGI("light test: object %s at %.1f %.1f %.1f, flags %08X %08X, noted for %d; part %08X:%s; tells:%s", named(i).c_str(), ReadF(object + kPosition), ReadF(object + kPosition + 4),
+             ReadF(object + kPosition + 8), kernel::R32(object + 8), kernel::R32(object + 0x10), CreatureThingOf(object), part, words.c_str(), tells.empty() ? " nobody" : tells.c_str());
+        if (cls == kLightClass && part && mem::Spans(part, 0x14))
+            LOGI("light test:    its part's handles: +0C [%s], +0E [%s]; its renderer's light %08X", named(kernel::R16(part + 0x0C)).c_str(), named(kernel::R16(part + 0x0E)).c_str(),
+                 RendererLight(object));
+    }
+    for (int who = 0; who < 2; who++) {
+        uint32_t o = who ? g_second_object : g_player_object;
+        if (!o) continue;
+        std::string tells;
+        for (uint32_t to : Listeners(o)) tells += " [" + named(kernel::R16(to + 0xE6)) + "]";
+        LOGI("light test: Player %d (object %s) tells:%s", who + 1, named(kernel::R16(o + 0xE6)).c_str(), tells.c_str());
+    }
+}
+// the record, once a second while a light is left out: how many light sets were written without it
+void LightsRecord() {
+    LightObjectsDump();
+    if (g_frames % 60 || (!g_lights_left[0] && !g_lights_left[1])) return;
+    LOGI("light: in the last second %u light sets of Player 1's view and %u of Player 2's were written without the other creature's light", g_lights_left[0],
+         g_lights_left[1]);
+    g_lights_left[0] = g_lights_left[1] = 0;
+}
+}  // namespace game_coop
+// Tests, with the heap guard on (S2_HEAP_GUARD): a Follower Object's part is given its place on a bone (0xFBC30: this
+// = the part; the bone), which writes sixteen numbers into the part from +0x18. Is the part still a block in use?
+// (The crash of a creature run, 2026-11-29, was a free block of the game's heap whose two list words held two small
+// numbers, as a part's +0x18 and +0x1C would lie.) And the Player's change of body (0x26400), which takes what
+// hangs on two of his bones before the change and hangs it on again after.
+namespace game_heap {
+int Knows(uint32_t at, std::string* what);
+bool On();
+}
+X86_EXTERN_FUNC(__imp__sub_000FBC30);
+X86_FUNC(sub_000FBC30) {
+    if (game_heap::On()) {
+        std::string what;
+        int k = game_heap::Knows(ctx.ecx, &what);
+        static int said = 0;
+        if (k != 1 && k != 2 && said < 30) {
+            said++;
+            LOGR("heap guard: frame %llu: A FOLLOWER'S PART THAT IS NOT A BLOCK IN USE is given its place on a bone: part %08X is %s; bone %d; called from %s",
+                 static_cast<unsigned long long>(game_coop::Frames()), ctx.ecx, k ? what.c_str() : "nothing the guard knows", int(kernel::R32(ctx.esp + 4)),
+                 game_coop::Callers(ctx, 8).c_str());
+        }
+    }
+    __imp__sub_000FBC30(ctx, base);
+}
+// ... and its once-a-frame routine (this = the part): it counts two clocks down in the part (+0x0C, +0x10)
+X86_EXTERN_FUNC(__imp__sub_000FBFA0);
+X86_FUNC(sub_000FBFA0) {
+    if (game_heap::On()) {
+        std::string what;
+        int k = game_heap::Knows(ctx.ecx, &what);
+        static int said = 0;
+        if (k != 1 && k != 2 && said < 30) {
+            said++;
+            LOGR("heap guard: frame %llu: A FOLLOWER'S PART THAT IS NOT A BLOCK IN USE has its once-a-frame routine run: part %08X is %s; called from %s",
+                 static_cast<unsigned long long>(game_coop::Frames()), ctx.ecx, k ? what.c_str() : "nothing the guard knows", game_coop::Callers(ctx, 8).c_str());
+        }
+    }
+    __imp__sub_000FBFA0(ctx, base);
+}
+
+// The creature's things are made (this = the Player).
+X86_EXTERN_FUNC(__imp__sub_0001EE80);
+X86_FUNC(sub_0001EE80) {
+    using namespace game_coop;
+    uint32_t player = ctx.ecx, object = mem::Spans(player, 0x770) ? kernel::R32(player + 4) : 0;
+    int before = g_creature_making;
+    // (the routine also runs at every Player's making, 0x1F481: what it makes is a creature's only for a Player who is one)
+    bool creature = object && (kernel::R32(player + 0xBC) & 0x80000);
+    g_creature_making = !creature ? -1 : object == g_player_object ? 0 : object == g_second_object ? 1 : -1;
+    {   // the record: every time the routine runs, for whom and in what form
+        static int said = 0;
+        if (object && said < 60) {
+            said++;
+            uint32_t body = kernel::R32(player + 0xBC) & 0x8000 ? kernel::R32(player + 0x768) : kernel::R32(player + 0x76C);
+            LOGI("light: the creature's things are asked for (0x1EE80): Player %08X (object %08X, %s), states %08X %08X, bodies +764 %08X +768 %08X +76C %08X, the body in use %08X "
+                 "(template %u), called from %s",
+                 player, object, object == g_player_object ? "Player 1" : object == g_second_object ? "Player 2" : "another Player", kernel::R32(player + 0xB0), kernel::R32(player + 0xBC),
+                 kernel::R32(player + 0x764), kernel::R32(player + 0x768), kernel::R32(player + 0x76C), body,
+                 body && mem::Spans(body, 0x110) ? kernel::R32(body + kTemplateWord) & 0xFFFF : 0xFFFF, Callers(ctx, 4).c_str());
+        }
+    }
+    __imp__sub_0001EE80(ctx, base);
+    g_creature_making = before;
+}
+// A node's lights are written into a light set for a draw (cdecl: the most, the set, a main light, the ambient
+// colour's three, the node, flags, the place, -, a matrix).
+X86_EXTERN_FUNC(__imp__sub_00209880);
+X86_FUNC(sub_00209880) {
+    using namespace game_coop;
+    uint32_t node = kernel::R32(ctx.esp + 0x1C), set = kernel::R32(ctx.esp + 8);
+    LightsLeftOut out(node);
+    // tests: S2_TEST_LIGHTS=<frame>: every light the light manager has in that frame, and every light set that is
+    // written in it, with the lights of the node's list
+    static const uint64_t dump_at = std::getenv("S2_TEST_LIGHTS") ? uint64_t(std::atoll(std::getenv("S2_TEST_LIGHTS"))) : 0;
+    bool dump = dump_at && g_frames == dump_at;
+    if (dump) {
+        static bool listed = false;
+        uint32_t list = kernel::R32(0x396D14 + 0x24), count = kernel::R32(0x396D14 + 0x2C);
+        for (uint32_t i = 0; !listed && list && i < count && i < 400 && mem::Spans(list, count * 4); i++) {
+            uint32_t l = kernel::R32(list + i * 4);
+            if (!l || !mem::Spans(l, 0x5C)) continue;
+            LOGI("light test: light %u of %u: %08X methods %08X number %u flags %X colour %.2f %.2f %.2f at %.1f %.1f %.1f, words +54 %.2f +58 %.2f, in %d nodes", i + 1, count, l,
+                 kernel::R32(l), kernel::R32(l + 8), kernel::R32(l + 0x0C), ReadF(l + 0x10), ReadF(l + 0x14), ReadF(l + 0x18), ReadF(l + 0x28), ReadF(l + 0x2C), ReadF(l + 0x30),
+                 ReadF(l + 0x54), ReadF(l + 0x58), int(kernel::R32(l + 0x34)));
+        }
+        listed = true;
+        std::string line;
+        char text[160];
+        for (uint32_t at = node + 0x12; node && mem::Spans(node, 0x62) && at < node + 0x4A; at += 4) {
+            uint32_t l = kernel::R32(at);
+            bool left = false;
+            for (int i = 0; i < out.n; i++) left = left || out.slot[i] == at;
+            if (left) l = out.light[std::find(out.slot, out.slot + out.n, at) - out.slot];
+            if (!l || !mem::Spans(l, 0x5C)) continue;
+            std::snprintf(text, sizeof text, " [%s%08X %.2f %.2f %.2f%s]", at >= node + 0x42 ? "ambient " : "", l, ReadF(l + 0x10), ReadF(l + 0x14), ReadF(l + 0x18), left ? " LEFT OUT" : "");
+            line += text;
+        }
+        uint32_t main = kernel::R32(ctx.esp + 0x0C);
+        LOGI("light test: view %d: a light set for node %08X (the most %u, flags %X, main light %08X, ambient %.2f %.2f %.2f), called from %s:%s", g_screen_pass ? 2 : 1, node,
+             kernel::R32(ctx.esp + 4), kernel::R32(ctx.esp + 0x20), main, ReadF(ctx.esp + 0x10), ReadF(ctx.esp + 0x14), ReadF(ctx.esp + 0x18), Callers(ctx, 3).c_str(), line.c_str());
+        if (main && mem::Spans(main, 0x24))
+            LOGI("light test:    its main light: ambient %.2f %.2f %.2f, way %.2f %.2f %.2f, colour %.2f %.2f %.2f", ReadF(main), ReadF(main + 4), ReadF(main + 8), ReadF(main + 0x0C),
+                 ReadF(main + 0x10), ReadF(main + 0x14), ReadF(main + 0x18), ReadF(main + 0x1C), ReadF(main + 0x20));
+    }
+    __imp__sub_00209880(ctx, base);
+    if (dump && set && mem::Spans(set, 0x254)) {
+        std::string line;
+        char text[160];
+        uint32_t count = kernel::R32(set + 0x0C);
+        for (uint32_t i = 0; i < count && i < 8; i++) {
+            uint32_t e = set + 0x10 + i * 0x44;
+            std::snprintf(text, sizeof text, " [kind %u at %.1f %.1f %.1f colour %.2f %.2f %.2f]", kernel::R32(e), ReadF(e + 4), ReadF(e + 8), ReadF(e + 0x0C), ReadF(e + 0x10), ReadF(e + 0x14),
+                          ReadF(e + 0x18));
+            line += text;
+        }
+        LOGI("light test:    the set: ambient %.2f %.2f %.2f, %u lights:%s", ReadF(set), ReadF(set + 4), ReadF(set + 8), count, line.c_str());
+    }
 }
 
 // A Player's own pieces of the menu system's layer: his aiming marks (+0x7D4, +0x7D8, +0x7DC: 0x1DE10 makes them), the
@@ -5532,8 +6019,12 @@ X86_FUNC(sub_001008B0) {
 // +0xBC bit 0x80000 is the creature form) or the meter's fill changes by a tenth.
 namespace game_coop {
 void TestMeter(X86Context& ctx) {
+    // S2_TEST_METER=<frame>[,<who>[,<every>]]: the insanity meter is filled at that frame (who: 1 Player 1, 2 Player
+    // 2, 3 both), and again every <every> frames after it
     static const char* v = std::getenv("S2_TEST_METER");
-    if (v && g_player && g_frames == uint64_t(std::atoll(v))) {
+    static const uint64_t meter_at = v ? uint64_t(std::atoll(v)) : 0;
+    static const uint64_t meter_every = v && std::strchr(v, ',') && std::strchr(std::strchr(v, ',') + 1, ',') ? uint64_t(std::atoll(std::strchr(std::strchr(v, ',') + 1, ',') + 1)) : 0;
+    if (v && g_player && (g_frames == meter_at || (meter_every && g_frames > meter_at && (g_frames - meter_at) % meter_every == 0))) {
         int which = std::strchr(v, ',') ? std::atoi(std::strchr(v, ',') + 1) : 1;  // (3: both players)
         for (uint32_t who : {which != 2 ? g_player : 0u, which >= 2 ? g_second : 0u}) {
             if (!who) continue;
@@ -6087,6 +6578,13 @@ uint32_t DrawVariant(X86Context& ctx, const gpu::State& s) {
             n += std::snprintf(line + n, sizeof line - n, " | consts near P1 %d near P2 %d first %d kind %d", c1, c2, first, kind);
         }
         LOGI("%s", line);
+        // (the draw's lights: the vertex program's constants 0x68 on, as the renderer's 0x1E4210 writes them from the
+        // draw's light set: a place with its reach, then a colour, for each of up to four lights)
+        LOGI("draw trace:   lights 68: %.1f %.1f %.1f %.1f / %.2f %.2f %.2f | 6A: %.1f %.1f %.1f %.1f / %.2f %.2f %.2f | 6C: %.1f %.1f %.1f %.1f / %.2f %.2f %.2f | 6E: %.1f %.1f %.1f %.1f / "
+             "%.2f %.2f %.2f",
+             s.vsc[0x68][0], s.vsc[0x68][1], s.vsc[0x68][2], s.vsc[0x68][3], s.vsc[0x69][0], s.vsc[0x69][1], s.vsc[0x69][2], s.vsc[0x6A][0], s.vsc[0x6A][1], s.vsc[0x6A][2],
+             s.vsc[0x6A][3], s.vsc[0x6B][0], s.vsc[0x6B][1], s.vsc[0x6B][2], s.vsc[0x6C][0], s.vsc[0x6C][1], s.vsc[0x6C][2], s.vsc[0x6C][3], s.vsc[0x6D][0], s.vsc[0x6D][1],
+             s.vsc[0x6D][2], s.vsc[0x6E][0], s.vsc[0x6E][1], s.vsc[0x6E][2], s.vsc[0x6E][3], s.vsc[0x6F][0], s.vsc[0x6F][1], s.vsc[0x6F][2]);
     }
     // A body that wears another character (skins.cpp): its own draws (not those of what it holds, drawn by calls
     // inside its own) are drawn with that character's image for the place (gpu::g_draw_force_image). The
@@ -6595,10 +7093,16 @@ X86_FUNC(sub_0018C370) {
                  owner && mem::Spans(owner, 0x110) ? game_coop::ClassOf(owner) : 0, game_coop::g_running, game_coop::Callers(ctx, 14).c_str());
         }
     }
+    kernel::GateOffer();  // (sdk\runtime\kernel\gate.h, turns: between two pieces of the main thread's work)
     // (one of the creature's pictures, made by its generator: see "the creature form's picture")
     uint32_t rage = game_coop::RageGenerator(kernel::R32(ctx.esp + 4));
+    // (a thing of a player's creature, or one that such a thing makes: see "the creature's own light")
+    int creature = game_coop::CreatureMaking(kernel::R32(ctx.esp + 4)), inside = game_coop::g_creature_inside;
+    game_coop::g_creature_inside = creature;
     __imp__sub_0018C370(ctx, base);
+    game_coop::g_creature_inside = inside;
     if (rage) game_coop::RagePictureMade(ctx.eax, rage);
+    if (creature >= 0) game_coop::CreatureMade(ctx.eax, creature);
 }
 
 // ---- the messages a stand-in body sends ------------------------------------------------------------------------------

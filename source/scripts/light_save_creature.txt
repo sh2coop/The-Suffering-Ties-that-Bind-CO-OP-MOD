@@ -1,0 +1,16 @@
+# the creature's light, a creature in a saved game: load the newest save, Player 1 changes, then pause, Save Game
+# (a new save), OK, and back into the game
+20 START
+21.5 DOWN
+22.3 DOWN
+23.5 A
+27 A
+29 LEFT
+30.5 A
+46.5 WHITE 0.3
+51 START
+52.5 DOWN
+54 A
+56.5 A
+60 A
+62 B

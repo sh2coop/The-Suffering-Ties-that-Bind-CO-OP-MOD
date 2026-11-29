@@ -1,0 +1,37 @@
+# the crash hunt: load the newest save, then Player 1 changes into the creature (WHITE), attacks, and changes back
+# (WHITE again), seven times over (the meter is filled again and again with S2_TEST_METER=1400,1,60)
+20 START
+21.5 DOWN
+22.3 DOWN
+23.5 A
+27 A
+29 LEFT
+30.5 A
+46.5 WHITE 0.3
+50.5 RT 0.3
+51.5 A 0.2
+52.5 WHITE 0.3
+57.0 WHITE 0.3
+61.0 RT 0.3
+62.0 A 0.2
+63.0 WHITE 0.3
+67.5 WHITE 0.3
+71.5 RT 0.3
+72.5 A 0.2
+73.5 WHITE 0.3
+78.0 WHITE 0.3
+82.0 RT 0.3
+83.0 A 0.2
+84.0 WHITE 0.3
+88.5 WHITE 0.3
+92.5 RT 0.3
+93.5 A 0.2
+94.5 WHITE 0.3
+99.0 WHITE 0.3
+103.0 RT 0.3
+104.0 A 0.2
+105.0 WHITE 0.3
+109.5 WHITE 0.3
+113.5 RT 0.3
+114.5 A 0.2
+115.5 WHITE 0.3

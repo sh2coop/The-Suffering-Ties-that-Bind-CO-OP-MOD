@@ -382,7 +382,14 @@ void RunDpcs(X86Context& ctx) {
         uint32_t dpc = d[0];
         G<uint8_t>(dpc + 2) = 0;  // Inserted
         uint32_t routine = R32(dpc + 0x0C), context = R32(dpc + 0x10);  // KDPC.DeferredRoutine and DeferredContext
-        if (routine) CallGuest(ctx, routine, {dpc, context, d[1], d[2]});
+        if (routine) {
+            // [local change, The Suffering: Ties That Bind] kernel/gate.h, turns: a deferred routine is the title's
+            // code too, and on the console no thread runs while it does
+            LOG_FIRST(8, "dpc: the title's deferred routine %08X runs (context %08X)", routine, context);
+            GateThreadStart();
+            CallGuest(ctx, routine, {dpc, context, d[1], d[2]});
+            GateThreadExit();
+        }
     }
 }
 

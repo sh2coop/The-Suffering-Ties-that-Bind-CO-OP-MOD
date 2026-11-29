@@ -22,6 +22,7 @@ struct Settings {
     uint32_t width = 0, height = 0;  // 0 is the desktop mode
     uint32_t render_percent = 100;   // of the output height
     uint32_t fps_cap = 60;           // 0 unlimited, kFpsCapRefresh the monitor's refresh rate
+    bool thread_turns = true;        // [local change, The Suffering: Ties That Bind] kernel/gate.h: the title's threads run one at a time
     bool vsync = true;
     uint32_t aniso = 0;              // 0 as the game asks
     bool custom_textures = true;     // images in textures\replacement\ beside the exe replace the game's
@@ -60,6 +61,12 @@ inline std::atomic<float> g_render_boost{1.0f};
 std::filesystem::path ExeDir();
 std::filesystem::path LogDir();   // [local change, The Suffering: Ties That Bind] see main.cpp
 std::filesystem::path DumpDir();
+// [local change, The Suffering: Ties That Bind] A crash report's files (the dump with every thread's stack, the game's
+// memory beside it) written while the game runs on, for a test that has found something: the dump's path, empty when
+// it could not be made. `tag` goes into the name before ".dmp". And what is called after any such report's files are
+// written, with the dump's path (a test keeps its own record beside them; it must ask for no memory and take no lock).
+std::filesystem::path WriteDumpNow(const wchar_t* tag);
+inline void (*g_after_dump)(const wchar_t* dump) = nullptr;
 // the game in assets (game_files.cpp): its folder and this executable's xbe, from the extracted files or a disc
 // image (.iso), which it mounts as D:; false after telling the player what is missing
 struct GameFiles {

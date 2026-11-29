@@ -172,6 +172,7 @@ void StartThread(ThreadRef t) {
         }
         LOGI("thread %X starts at %08X (%08X, %08X)", t->id, si.system_routine ? si.system_routine : si.start_routine,
              si.start_routine, si.start_context);
+        GateThreadStart();  // [local change, The Suffering: Ties That Bind] kernel/gate.h, turns
         uint32_t code;
         if (si.system_routine)
             code = CallGuest(ctx, si.system_routine, {si.start_routine, si.start_context});

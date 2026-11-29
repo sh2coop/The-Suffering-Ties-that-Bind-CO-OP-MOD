@@ -33,3 +33,6 @@ settings.toml
 /build.log
 /build2.log
 configure.log
+
+# compiled Python (it holds the path of the PC it was made on)
+__pycache__/

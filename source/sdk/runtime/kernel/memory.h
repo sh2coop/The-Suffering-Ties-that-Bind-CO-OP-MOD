@@ -24,6 +24,11 @@ bool Init();
 uint8_t* Base();
 bool Commit(uint32_t va, uint32_t size);
 void Decommit(uint32_t va, uint32_t size);
+// [local change, The Suffering: Ties That Bind] how often pages have been decommitted (a test's heap guard drops
+// what it watches in free memory then: a page that comes back is empty)
+uint32_t Decommits();
+// ... and where the n-th of them was (counted from 0; the last 256 are kept): false when it is no longer known
+bool DecommitNumber(uint32_t n, uint32_t& va, uint32_t& size);
 bool IsCommitted(uint32_t va);
 
 // [local change, The Suffering: Ties That Bind] A thing of the game's that is read from base to base + last: every

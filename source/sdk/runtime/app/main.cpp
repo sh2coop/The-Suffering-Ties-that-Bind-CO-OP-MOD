@@ -37,9 +37,115 @@ constexpr UINT kApplyDisplay = WM_APP + 1, kOpenWindow = WM_APP + 2;
 bool g_mode_changed = false;
 bool g_apply_posted = false;  // a display apply is waiting in the queue or running
 
+// [local change, The Suffering: Ties That Bind] The game's own memory is written beside the crash dump, in a file of
+// its own (<the dump's name>.game-memory.bin): the image's data and the game's heap, guest 0x00010000 to 0x10000000
+// where it is committed (some tens of MB in play; no more than 192 MB are taken, from the bottom). A crash of
+// 2026-11-29 was the game's heap with a free block's list words overwritten, and the dump held 1 KB round one
+// register: nothing to see what had lain there. (Textures and the like live from 0x80000000 and stay out. The dump
+// library's own way of adding memory, a callback, ended the process without a dump in a test: so a plain file.)
+// The file: "S2MEM1\0\0", the number of pieces, then for each piece its guest address, its length and where its
+// bytes begin in the file (two 32-bit numbers and a 64-bit one), then the bytes.
+struct GuestRanges {
+    static constexpr int kMost = 512;
+    uint32_t base[kMost];
+    uint32_t size[kMost];
+    int n = 0;
+};
+GuestRanges g_guest_ranges;         // (no memory is asked for in the handler)
+uint8_t g_guest_copy[1 << 20];
+void FindGuestRanges(GuestRanges& r) {
+    r.n = 0;
+    if (!kernel::g_base) return;
+    const uint8_t* at = kernel::g_base + 0x10000;
+    const uint8_t* end = kernel::g_base + 0x10000000;
+    uint64_t total = 0;
+    while (at < end && r.n < GuestRanges::kMost && total < (192ull << 20)) {
+        MEMORY_BASIC_INFORMATION mi{};
+        if (!VirtualQuery(at, &mi, sizeof mi) || !mi.RegionSize) break;
+        const uint8_t* region_end = static_cast<const uint8_t*>(mi.BaseAddress) + mi.RegionSize;
+        if (region_end > end) region_end = end;
+        bool readable = mi.State == MEM_COMMIT && mi.Protect && !(mi.Protect & (PAGE_NOACCESS | PAGE_GUARD));
+        if (readable && region_end > at) {
+            uint32_t b = uint32_t(at - kernel::g_base), bytes = uint32_t(region_end - at);
+            total += bytes;
+            // (one piece after another: a neighbour is joined to the piece before it)
+            if (r.n && r.base[r.n - 1] + r.size[r.n - 1] == b) r.size[r.n - 1] += bytes;
+            else r.base[r.n] = b, r.size[r.n] = bytes, r.n++;
+        }
+        at = region_end;
+    }
+}
+// returns the bytes written, 0 when the file could not be made
+uint64_t WriteGuestMemory(const std::filesystem::path& file) {
+    FindGuestRanges(g_guest_ranges);
+    const GuestRanges& r = g_guest_ranges;
+    if (!r.n) return 0;
+    HANDLE f = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    DWORD done = 0;
+    uint64_t at = 8 + 4 + uint64_t(r.n) * 16, total = 0;
+    uint32_t count = uint32_t(r.n);
+    WriteFile(f, "S2MEM1\0\0", 8, &done, nullptr);
+    WriteFile(f, &count, 4, &done, nullptr);
+    for (int i = 0; i < r.n; i++) {
+        WriteFile(f, &r.base[i], 4, &done, nullptr);
+        WriteFile(f, &r.size[i], 4, &done, nullptr);
+        WriteFile(f, &at, 8, &done, nullptr);
+        at += r.size[i];
+    }
+    for (int i = 0; i < r.n; i++) {
+        for (uint32_t o = 0; o < r.size[i];) {
+            uint32_t n = r.size[i] - o < sizeof g_guest_copy ? r.size[i] - o : uint32_t(sizeof g_guest_copy);
+            SIZE_T got = 0;
+            // (through the system, so that a page that has gone away meanwhile is zeros in the file and no fault here)
+            if (!ReadProcessMemory(GetCurrentProcess(), kernel::g_base + r.base[i] + o, g_guest_copy, n, &got) || got != n) {
+                std::memset(g_guest_copy, 0, n);
+                for (uint32_t page = 0; page < n; page += 4096)
+                    ReadProcessMemory(GetCurrentProcess(), kernel::g_base + r.base[i] + o + page, g_guest_copy + page, n - page < 4096 ? n - page : 4096, &got);
+            }
+            WriteFile(f, g_guest_copy, n, &done, nullptr);
+            o += n, total += n;
+        }
+    }
+    CloseHandle(f);
+    return total;
+}
+
 // crash dump in CrashDumps beside the exe (see DumpDir)
+// [local change, The Suffering: Ties That Bind] The files of a crash report are written by a routine of their own, so
+// that a test can ask for the same report while the game runs on (WriteDumpNow: every thread's stack, the game's
+// memory, and what a test keeps beside them through g_after_dump).
+std::filesystem::path WriteDumpFiles(EXCEPTION_POINTERS* e, const wchar_t* tag) {
+    auto dir = DumpDir();
+    std::error_code dir_error;
+    std::filesystem::create_directories(dir, dir_error);
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    wchar_t name[96];
+    swprintf(name, 96, L"%ls.%04u.%02u.%02u_%02u.%02u.%02u%ls.dmp", kGame.name, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
+             t.wSecond, tag ? tag : L"");
+    HANDLE f = CreateFileW((dir / name).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return {};
+    MINIDUMP_EXCEPTION_INFORMATION info{GetCurrentThreadId(), e, FALSE};
+    MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), f,
+                      MINIDUMP_TYPE(MiniDumpWithDataSegs | MiniDumpWithHandleData | MiniDumpWithThreadInfo |
+                                    MiniDumpWithUnloadedModules | MiniDumpWithIndirectlyReferencedMemory),
+                      e ? &info : nullptr, nullptr, nullptr);
+    CloseHandle(f);
+    logx::Flush();
+    {   // (the game's own memory, after the dump is safe)
+        std::filesystem::path memory = dir / name;
+        memory += L".game-memory.bin";
+        uint64_t bytes = WriteGuestMemory(memory);
+        LOGE("crash dump: %.1f MB of the game's memory in %d pieces are beside it (%ls.game-memory.bin)", double(bytes) / 1048576.0, g_guest_ranges.n, name);
+    }
+    if (g_after_dump) g_after_dump((dir / name).c_str());
+    logx::Flush();
+    return dir / name;
+}
 LONG WINAPI WriteCrashDump(EXCEPTION_POINTERS* e) {
-    // the dump holds no guest memory: the guest registers and return addresses go to the log
+    // the dump holds no guest memory: the guest registers and return addresses go to the log, the game's own memory
+    // into a file beside the dump (above)
     if (kernel::Thread* t = kernel::Current(); e && t && t->ctx) {
         auto* r = e->ExceptionRecord;
         LOGE("exception %08lX at %p on guest thread %X", r->ExceptionCode, r->ExceptionAddress, t->id);
@@ -50,23 +156,7 @@ LONG WINAPI WriteCrashDump(EXCEPTION_POINTERS* e) {
         }
         kernel::LogGuestStack(*t->ctx, 256);
     }
-    auto dir = DumpDir();
-    std::error_code dir_error;
-    std::filesystem::create_directories(dir, dir_error);
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    wchar_t name[64];
-    swprintf(name, 64, L"%ls.%04u.%02u.%02u_%02u.%02u.%02u.dmp", kGame.name, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
-             t.wSecond);
-    HANDLE f = CreateFileW((dir / name).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return EXCEPTION_CONTINUE_SEARCH;
-    MINIDUMP_EXCEPTION_INFORMATION info{GetCurrentThreadId(), e, FALSE};
-    MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), f,
-                      MINIDUMP_TYPE(MiniDumpWithDataSegs | MiniDumpWithHandleData | MiniDumpWithThreadInfo |
-                                    MiniDumpWithUnloadedModules | MiniDumpWithIndirectlyReferencedMemory),
-                      e ? &info : nullptr, nullptr, nullptr);
-    CloseHandle(f);
-    logx::Flush();
+    WriteDumpFiles(e, nullptr);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -212,6 +302,8 @@ std::filesystem::path ExeDir() {
 // (asked for on 2026-11-25). Anywhere else: "logs" and "CrashDumps" beside the executable, as before.
 bool HandedOut() { return _wcsicmp(ExeDir().filename().c_str(), L"Game Files") == 0; }
 std::filesystem::path LogDir() { return HandedOut() ? ExeDir().parent_path() / "Logs" : ExeDir() / "logs"; }
+// [local change, The Suffering: Ties That Bind] a crash report's files while the game runs on (a test's finding)
+std::filesystem::path WriteDumpNow(const wchar_t* tag) { return WriteDumpFiles(nullptr, tag); }
 std::filesystem::path DumpDir() { return HandedOut() ? LogDir() / "crash dumps" : ExeDir() / "CrashDumps"; }
 
 

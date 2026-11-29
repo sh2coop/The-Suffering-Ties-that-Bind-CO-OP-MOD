@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "audio/audio.h"
+#include "kernel/gate.h"
 #include "xbe/xbe.h"
 #include "xdk/hle.h"
 #include "xdk/dsp_image.h"
@@ -737,7 +738,11 @@ void Start() {
                 done.assign(g_done.begin(), g_done.end());
                 g_done.clear();
             }
+            if (done.empty()) continue;
+            // [local change, The Suffering: Ties That Bind] kernel/gate.h, turns: the title's callbacks are its code too
+            kernel::GateThreadStart();
             Run(ctx, done);
+            kernel::GateThreadExit();
         }
     });
 }
