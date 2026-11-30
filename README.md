@@ -24,6 +24,22 @@ This is a test build. Things will be rough in places.
    When it says it is ready, press Enter.
 4. From then on, double-click `The Suffering 2` to play.
 
+### Which disc image
+
+The original Xbox release, *Suffering, The - Ties That Bind (USA, Europe) (En,Fr)*. Check yours with its SHA-1
+(in PowerShell: `Get-FileHash "my game.iso" -Algorithm SHA1`):
+
+| Image | Size | SHA-1 |
+|---|---|---|
+| Whole-disc image (the Redump image; number as Redump lists it) | the whole disc | `32B3FCE4294F15D50176D061FE693EC3CA8AAAB3` |
+| The same disc as an XISO made with extract-xiso | 5,371,592,704 bytes | `3FFF73827BB23316912214EF534086B83522E061` |
+
+The XISO's SHA-256 is `3E5371ABBFB38C9742EF63AE5BA7BDA77DD4351CFA329D9A131B18220D06E6F5`; the whole-disc image's MD5 is
+`585F104065FEF14B5279B23087CC6873`. Both kinds work. An XISO made with another tool or version can have another
+number and still be the right game: what counts is the game program inside it, `default.xbe` (3,739,648 bytes),
+SHA-1 `59313A712CBC6E5983C5B085EC772C15CE1FEFDA`. The PlayStation 2 and PC releases cannot be used, and `Build Recomp`
+says so when the image is not an Xbox disc image.
+
 `Update` fetches the newest version when there is one. Every update is signed, and one that is not signed by this
 project's release key is thrown away.
 

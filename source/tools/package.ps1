@@ -86,6 +86,24 @@ HOW TO START
 
 That is all. From then on, double-click "The Suffering 2" to play.
 
+WHICH DISC IMAGE
+
+  The original Xbox release, "Suffering, The - Ties That Bind (USA, Europe) (En,Fr)".
+  Check yours with its SHA-1 (in PowerShell: Get-FileHash "my game.iso" -Algorithm SHA1):
+
+    Whole-disc image (the Redump image; numbers as Redump lists them)
+      SHA-1  32B3FCE4294F15D50176D061FE693EC3CA8AAAB3
+      MD5    585F104065FEF14B5279B23087CC6873
+
+    The same disc as an XISO made with extract-xiso (5,371,592,704 bytes)
+      SHA-1    3FFF73827BB23316912214EF534086B83522E061
+      SHA-256  3E5371ABBFB38C9742EF63AE5BA7BDA77DD4351CFA329D9A131B18220D06E6F5
+
+  Both kinds work. An XISO made with another tool or version can have another number
+  and still be the right game: what counts is the game program inside it,
+  default.xbe (3,739,648 bytes), SHA-1 59313A712CBC6E5983C5B085EC772C15CE1FEFDA.
+  The PlayStation 2 and PC releases cannot be used.
+
 GOOD TO KNOW
 
   - Your image is a .7z, .zip or .rar? Unpack it first, the .iso is inside.
