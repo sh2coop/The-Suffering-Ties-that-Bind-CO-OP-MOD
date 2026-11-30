@@ -120,6 +120,8 @@ CO-OP (SPLIT SCREEN)
   - Player 2 fights alongside and picks up ammunition and guns. Whatever one player picks up of
     those, the other gets too.
   - Player 2 stuck or left behind? He holds A+B+X+Y for five seconds and is beside Player 1.
+  - On the truck ride (chapter 10) Player 1 has the truck's gun and Player 2 rides in the cab: his half looks
+    out from the passenger's seat, and his right stick turns it between the driver and the side window.
   - Either player can pause. The pause menu says who did, and that player uses it.
   - The game's own difficulty: enemies are as tough as with one player. The players cannot hurt each other.
 

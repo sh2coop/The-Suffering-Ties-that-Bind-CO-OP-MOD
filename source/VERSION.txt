@@ -1,1 +1,1 @@
-80 2026-11-30 The read-me files now name the disc image that is needed and give its SHA-1: the whole-disc (Redump) image, the XISO made from it, and the game program inside. Nothing in the game changed since version 79.
+81 2026-11-30 New in co-op: on the truck ride of chapter 10 the screen stays split. Player 1 has the truck's gun, Player 2 rides in the cab and looks out from the passenger's seat; his right stick turns the view between the driver and the side window. Only on that ride: other mounted guns are as before.

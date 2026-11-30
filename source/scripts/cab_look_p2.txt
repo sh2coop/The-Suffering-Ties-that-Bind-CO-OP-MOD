@@ -1,0 +1,3 @@
+# passenger: hard right for 3 s, then hard left for 5 s
+40 RSR 3.0
+48 RSL 5.0

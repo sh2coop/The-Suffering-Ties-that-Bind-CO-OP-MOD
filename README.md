@@ -70,6 +70,8 @@ menu is Player 1's, the other one is Player 2's.
 - A creature that jumps on one player holds that player alone: he shakes it off with his own controller while
   the other fights on.
 - Player 2 stuck or left behind? He holds A+B+X+Y for five seconds and is beside Player 1.
+- On the truck ride (chapter 10) Player 1 has the truck's gun and Player 2 rides in the cab: his half looks out
+  from the passenger's seat, and his right stick turns it between the driver and the side window.
 - Either player can pause; the pause menu says who did, and that player uses it.
 - The game's own difficulty: enemies are as tough as with one player, and the players cannot hurt each other.
 

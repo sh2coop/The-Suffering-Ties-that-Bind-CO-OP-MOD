@@ -273,3 +273,43 @@ void Hook(int port, input::Pad& p) {
     }
 }
 }  // namespace game_pad
+
+// The seat view on the truck ride (coop.cpp, "the driver's view") turned with the keyboard and the mouse: for trying
+// it at one PC without a second controller (the owner, 2026-11-30: "i wnat to use my mouse and keyboard to control
+// player 2s camera,. just on this version so i can test"). Only with S2_CAB_MOUSE=1, which the test build's second
+// launcher sets: Z and C turn it, and so does the mouse while the game's window is in front (the pointer is kept in
+// the middle of the window meanwhile). Returns the turn for this frame, in radians, right is positive.
+namespace game_coop {
+float CabKeysAndMouse(float dt, bool on) {
+#ifdef _WIN32
+    static const bool wanted = std::getenv("S2_CAB_MOUSE") != nullptr;
+    static bool held = false;
+    if (!wanted || !on) {
+        held = false;
+        return 0.0f;
+    }
+    float turn = 0.0f;
+    HWND front = GetForegroundWindow();
+    DWORD owner = 0;
+    if (front) GetWindowThreadProcessId(front, &owner);
+    if (!front || owner != GetCurrentProcessId()) {
+        held = false;
+        return 0.0f;
+    }
+    if (GetAsyncKeyState('Z') & 0x8000) turn -= 2.4f * dt;
+    if (GetAsyncKeyState('C') & 0x8000) turn += 2.4f * dt;
+    RECT r;
+    POINT p;
+    if (GetWindowRect(front, &r) && GetCursorPos(&p)) {
+        int cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+        if (held) turn += float(p.x - cx) * 0.0025f;
+        SetCursorPos(cx, cy);
+        held = true;
+    }
+    return turn;
+#else
+    (void)dt, (void)on;
+    return 0.0f;
+#endif
+}
+}  // namespace game_coop

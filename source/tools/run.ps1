@@ -115,6 +115,10 @@ while (((Get-Date) - $start).TotalSeconds -lt $Seconds) {
 }
 if (-not $p.HasExited -and -not $Keep) { Start-Sleep -Seconds 1; Stop-Process -Id $p.Id -Force; "stopped after $Seconds s (still running: good)" }
 if (-not $Keep -and (Test-Path $kept)) { Start-Sleep -Milliseconds 300; Move-Item $kept $settings -Force }
+# The run's controller scripts are not left beside the exe: the owner starts this same build by hand, and a script left
+# there played in his game (2026-11-30: load_newest.txt pressed START at 20 s of each of his sessions, and a second
+# script turned Player 2's view).
+if (-not $Keep) { Set-Content (Join-Path $rel "pad_script.txt") ""; Set-Content (Join-Path $rel "pad_script2.txt") "" }
 Start-Sleep -Milliseconds 500
 if ($Name -ne "") {
     $dst = Join-Path $proj ("runs\" + $Name)

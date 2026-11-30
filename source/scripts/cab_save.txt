@@ -1,0 +1,7 @@
+# save early in the truck ride: pause, Save Game, a new save, OK, back
+24 START
+26.5 DOWN 0.3
+29 A
+31.5 A
+35 A
+37.5 B

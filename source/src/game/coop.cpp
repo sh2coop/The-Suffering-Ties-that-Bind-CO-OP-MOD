@@ -251,6 +251,8 @@ bool OfDouble(const Double& d, uint32_t object);  // its body, or one of the thi
 uint32_t g_no_texture = 0;      // the stand-in texture of Player 2's view camera
 extern const char* g_scene_why;
 bool g_one_view = false;        // a scene: the picture is one view, Player 1's (see Views)
+bool g_carried = false;         // Player 1 is carried off on a mount: the truck of chapter 10 (see Carried)
+bool g_cab = false;             // ... and Player 2's half looks out from the driver's seat meanwhile (see Cab)
 extern uint64_t g_down_until;
 extern uint64_t g_spare_at;  // (Spare, below)
 extern bool g_paused_now;
@@ -941,14 +943,44 @@ bool InScene() {
     // But every door, ladder and switch is a mount for a second or two. With the two players apart, each door Player 1
     // opened took Player 2's view for two seconds and put him beside Player 1: 16 times in the 15 minutes of
     // suffering2_011.log. Now Player 1 must also be 25 m from where he got on.)
-    static bool riding = false, was_mounted = false;
+    // (Since 2026-11-30 a ride is a scene only when the driver's view could not be given: see Carried and Cab, below.)
+    if (g_carried && !g_cab) return g_scene_why = "Player 1 is carried off on a mount (a vehicle)", true;
+    return false;
+}
+// Is Player 1 carried off on a mount? Looked at once a frame (Session), whatever else is going on: the rule of the
+// comment above, as it stood in InScene until 2026-11-30.
+bool CabWanted();
+uint32_t CabTruck();
+void Carried() {
+    static bool was_mounted = false;
     static float got_on[3] = {0, 0, 0};
-    bool mounted = g_player && (kernel::R32(g_player + 0xBC) & 0x200000);
+    bool mounted = g_player && mem::Spans(g_player, 0xC0) && (kernel::R32(g_player + 0xBC) & 0x200000);
     if (mounted && !was_mounted && g_player_object)
         for (int i = 0; i < 3; i++) got_on[i] = ReadF(g_player_object + kPosition + i * 4);
     was_mounted = mounted;
-    if (!mounted || !g_second_object) riding = false;
-    else if (!riding && g_player_object) {
+    // (The owner's session of 2026-11-30, log 1789: "i saw player 2 model on the street at some point, it should
+    // disappear". Twice: for the ten seconds of Player 1's death on the truck, the game takes a dying Player off his
+    // mount, and for the eleven seconds after the level had started again, until the truck had gone 25 m. So: the
+    // ride's state stays while Player 1 lies dead, and it begins as soon as the vehicle he is mounted on moves.)
+    static float truck_from[3] = {0, 0, 0};
+    static bool truck_noted = false;
+    if (!mounted) truck_noted = false;
+    if (g_cab && g_carried && g_player && mem::Spans(g_player, 0x20) && !(ReadF(g_player + 0x16) > 0.0f)) return;
+    if (!mounted || !g_second_object) g_carried = false;
+    else if (!g_carried && g_player_object) {
+        bool rolls = false;
+        if (CabWanted())
+            if (uint32_t truck = CabTruck()) {
+                float gone = 0;
+                for (int i = 0; i < 3; i++) {
+                    float v = ReadF(truck + kPosition + i * 4) - truck_from[i];
+                    gone += v * v;
+                }
+                if (!truck_noted) {
+                    truck_noted = true;
+                    for (int i = 0; i < 3; i++) truck_from[i] = ReadF(truck + kPosition + i * 4);
+                } else rolls = gone > 0.05f * 0.05f;
+            }
         float d = 0, moved = 0;
         for (int i = 0; i < 3; i++) {
             float v = ReadF(g_player_object + kPosition + i * 4) - ReadF(g_second_object + kPosition + i * 4);
@@ -956,10 +988,12 @@ bool InScene() {
             float m = ReadF(g_player_object + kPosition + i * 4) - got_on[i];
             moved += m * m;
         }
-        riding = d > 15.0f * 15.0f && moved > 25.0f * 25.0f;
+        // (With the driver's view the 15 m no longer count: after a load in the middle of the ride Player 2 is made
+        // on the truck's bed, where the truck carries him along, the players stay 2 m apart and the view never
+        // came on, run drv_load. At the level's start he is made in the street and left behind. The ride is the
+        // same for him either way now.)
+        g_carried = rolls || (moved > 25.0f * 25.0f && (d > 15.0f * 15.0f || CabWanted()));
     }
-    if (riding) return g_scene_why = "Player 1 is carried off on a mount (a vehicle)", true;
-    return false;
 }
 // Engine objects: 0x183C70 (this = object, shown) shows or hides one with what is attached to it (bit 1 of the
 // flags at +0x08); 0x184EB0 (this = object) hands out its matrix at +0x14 to be written and marks it moved.
@@ -1106,6 +1140,11 @@ void Downs(X86Context& ctx) {
         ctx.ecx = ecx;
     };
     if (g_down_voice && std::chrono::steady_clock::now() >= g_down_sound_stop) DownSoundStop(ctx, 0.15f);
+    if (g_cab) {  // (the driver's view: his body is out of sight and out of play, nothing hurts it and it does not go down)
+        g_down_until = 0;
+        std::memcpy(kernel::HostPtr(g_second + 0x16), &most, 4);
+        return;
+    }
     if (!g_down_until) {
         bool fallen = g_player_object && ReadF(g_second_object + kPosition + 4) < ReadF(g_player_object + kPosition + 4) - kFallen;
         if (!(most > 0 && health <= most * kDownAt) && !fallen) return;
@@ -1155,7 +1194,8 @@ void Views(X86Context& ctx, bool one) {
     // In a scene Player 2 is not to be seen. After it he is where he was, unless the scene took Player 1 away
     // (more than 12 m from him): then he comes to Player 1. (Until 2026-11-25 he was put beside Player 1 after
     // every scene, however short.)
-    if (g_second_object && !Down()) {
+    // (Not while his half is the driver's view: he is out of sight for the whole ride, see Cab.)
+    if (g_second_object && !Down() && !g_cab) {
         if (!one && g_player_object && FromFirst(g_second_object) > 12.0f) BesideFirst(ctx);
         uint32_t ecx = ctx.ecx;
         ctx.ecx = g_second_object;
@@ -1163,6 +1203,174 @@ void Views(X86Context& ctx, bool one) {
         ctx.ecx = ecx;
     }
     Rects(ctx);
+}
+
+// ---- the driver's view -----------------------------------------------------------------------------------------------
+// Chapter 10 (04a) is a ride: the level starts with Player 1 on the gun of a truck that drives itself along the
+// level's keyframes for some 890 m. The truck has one gun, and nothing holds Player 2 to it: he was left where the
+// level began, and from the moment Player 1 was carried off the picture was one view for the whole ride (the rule in
+// InScene, 2026-11-25). The owner, 2026-11-30: "is there an NPC in the truck? maybe we can give him the drivers view
+// (player 2 i mean)" and, to how it would be built, "go ahead and build and test".
+// There is: every truck of that level has a driver, an NPC held to point 8 of the truck's model (the truck's own
+// values name him beside the gun on point 7). The model's front is its -z; point 8 is at -0.5, 1.65, -1.0 (the left
+// seat, the hips of whoever sits there), the steering wheel in front of it at -0.5, 1.95, -1.45, the windscreen at
+// z -1.95 from 1.9 to 2.5 m up.
+// So while Player 1 is carried off, the picture stays two views and Player 2's is the road ahead as seen from that
+// seat: his Camera object is not run (it would follow his body) but set, each frame after the objects have moved,
+// at the driver's eyes in the truck's own frame, looking where his right stick has turned it (his own inverted
+// setting; the stick's speed setting counts, SecondLook has been over the stick already). The eye is a little in
+// front of the driver's face, so the driver is not in the way; looking back shows the driver. He cannot steer: the
+// truck is on the level's rails. His body stays where it was, out of sight and out of play, as in a scene, and
+// nothing hurts it; when Player 1 is off the mount he is put beside him, as after a scene.
+//   S2_COOP_NO_CAB=1   the ride is a scene again, one view (the way of versions up to 80, for a before test)
+//   S2_CAB_EYE=x,y,z   the eye in the truck's frame (tests)
+constexpr uint32_t kVehicleClass = 0x67203B4B;  // "Helicopter" in the class table: the level's trucks and helicopters
+extern input::Pad g_pad2_raw;
+float CabKeysAndMouse(float dt, bool on);  // pad.cpp
+uint32_t g_cab_truck = 0;                // the truck's handle while the view is on
+float g_cab_yaw = 0, g_cab_pitch = 0;    // where Player 2 looks, from straight ahead (radians; right and up)
+float g_cab_side = 1.0f;                 // +1 or -1: which way a Camera's first row lies (taken from the game's own)
+uint32_t ObjectOfHandle(uint32_t handle) {
+    uint32_t table = kernel::R32(kObjectManager + 0x0C), entries = std::min<uint32_t>(kernel::R32(kObjectManager + 0x14), 0x4000);
+    if (!table || !handle || handle >= entries || !mem::IsCommitted(table + handle * 6 + 4)) return 0;
+    uint32_t object = kernel::R32(table + handle * 6);
+    if (object < 0x400000 || !mem::IsCommitted(object) || !mem::Spans(object, 0x110) || int32_t(kernel::R32(object + 8)) < 0) return 0;
+    return kernel::R16(object + 0xE6) == handle ? object : 0;
+}
+// The vehicle Player 1 rides: the one of that class he is on (the nearest within 6 m when the ride begins, the same
+// one from then on).
+uint32_t CabTruck() {
+    if (!g_player_object) return 0;
+    if (uint32_t object = ObjectOfHandle(g_cab_truck))
+        if (ClassOf(object) == kVehicleClass && FromFirst(object) < 8.0f) return object;
+    g_cab_truck = 0;
+    uint32_t table = kernel::R32(kObjectManager + 0x0C), entries = std::min<uint32_t>(kernel::R32(kObjectManager + 0x14), 0x4000);
+    float best = 6.0f;
+    uint32_t found = 0;
+    for (uint32_t i = 1; table && i < entries && mem::IsCommitted(table + i * 6 + 4); i++) {
+        uint32_t object = ObjectOfHandle(i);
+        if (!object || ClassOf(object) != kVehicleClass) continue;
+        float d = FromFirst(object);
+        if (d < best) best = d, found = object, g_cab_truck = i;
+    }
+    return found;
+}
+// Only on the truck ride of chapter 10 (the owner, 2026-11-30, before it was published: "ensure that this doesnt
+// happen on other gunnar parts of the game, only on this part"). Six other levels have mounted guns, four of them
+// vehicles of the truck's class as well (01a, 01b, 03c, 07b). The level is known by its file: the last .lvl the game
+// opened on the disc (skins.cpp sees every file opened there), a new game, a level's exit and a load alike. In every
+// other level this returns false and the rules are those of version 80.
+std::atomic<bool> g_truck_level{false};
+void LevelFileOpened(const std::string& name) {
+    bool truck = name == "04A_TRUCK_CHASE.LVL";
+    if (truck != g_truck_level.exchange(truck)) LOGR("coop: the level file opened is %s: %s", name.c_str(), truck ? "the truck ride, Player 2 gets the passenger's seat on it" : "not the truck ride");
+}
+bool CabWanted() {
+    static const bool off = std::getenv("S2_COOP_NO_CAB") != nullptr;
+    return !off && g_truck_level.load();
+}
+// Once a frame (Session): the view goes on when Player 1 is carried off and off when he is no longer.
+void Cab(X86Context& ctx) {
+    bool want = g_carried && CabWanted() && g_second_object && g_second && g_camera2_object && ViewCamera2() && CabTruck();
+    if (want && g_cab) {
+        // his look: the right stick, as polled this frame
+        uint32_t timer = kernel::R32(0x384B78);
+        float dt = std::clamp(timer ? ReadF(timer) : 1.0f / 60, 1.0f / 480, 1.0f / 20);
+        auto axis = [](int16_t v) {
+            float f = float(v) / 32767.0f, a = std::fabs(f);
+            return a < 0.22f ? 0.0f : (f < 0 ? -1.0f : 1.0f) * (a - 0.22f) / 0.78f;
+        };
+        if (!g_paused_now && !g_stopped_now) {
+            g_cab_yaw += axis(g_pad2_raw.rx) * 2.4f * dt;
+            g_cab_yaw += CabKeysAndMouse(dt, true);  // (pad.cpp: the keyboard and the mouse, for trying it at one PC)
+            // (left and right only, the owner after his first try, 2026-11-30: "horizontal control, no vertical viewing")
+            // (No looking back at the bed and Player 1, the owner after his second try, 2026-11-30: "he should have
+            // limiited view , only enough to see the right window and jrodan": 77 degrees to the left, where the
+            // driver is, 83 to the right, the side window.)
+            g_cab_yaw = std::clamp(g_cab_yaw, -1.35f, 1.45f);
+        }
+        return;
+    }
+    if (want == g_cab) return;
+    g_cab = want;
+    uint32_t ecx = ctx.ecx;
+    if (want) {
+        g_cab_yaw = g_cab_pitch = 0;
+        // which way round a Camera's rows are: as the game's own Camera has them now
+        uint32_t cam = kernel::R32(kGameCamera);
+        if (cam && mem::Spans(cam, 0x60)) {
+            float m[3][3];
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++) m[r][c] = ReadF(cam + kMatrix + r * 0x10 + c * 4);
+            float det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+            g_cab_side = det < 0 ? -1.0f : 1.0f;
+        }
+        g_down_until = 0;
+        ctx.ecx = g_second_object;
+        kernel::CallGuest(ctx, kObjectShow, {0u});
+        uint32_t truck = ObjectOfHandle(g_cab_truck);
+        LOGR("coop: the driver's view is on: Player 1 is carried off on a vehicle (object %08X, handle %04X, at %.1f %.1f %.1f); Player 2's half looks out from its driver's seat, his body stays at %.1f %.1f %.1f out of sight (a Camera's rows: %s)",
+             truck, g_cab_truck, truck ? ReadF(truck + kPosition) : 0.0f, truck ? ReadF(truck + kPosition + 4) : 0.0f, truck ? ReadF(truck + kPosition + 8) : 0.0f,
+             ReadF(g_second_object + kPosition), ReadF(g_second_object + kPosition + 4), ReadF(g_second_object + kPosition + 8), g_cab_side < 0 ? "left-handed" : "right-handed");
+    } else {
+        g_cab_truck = 0;
+        LOGR("coop: the driver's view is off (%s)", !g_carried ? "Player 1 is off the mount" : !g_second_object ? "Player 2 is gone" : "the vehicle or his view is gone");
+        // (in a scene he stays out of sight and Views brings him back after it)
+        if (g_second_object && g_second && !g_one_view) {
+            if (g_player_object && FromFirst(g_second_object) > 12.0f) BesideFirst(ctx);
+            ctx.ecx = g_second_object;
+            kernel::CallGuest(ctx, kObjectShow, {1u});
+        }
+    }
+    ctx.ecx = ecx;
+}
+// Player 2's Camera for this frame, in place of its own run (from the hook of 0x18D130, after the objects).
+void CabCamera(X86Context& ctx) {
+    uint32_t truck = ObjectOfHandle(g_cab_truck), object = g_camera2_object;
+    if (!truck || !object || !mem::Spans(object, 0x110) || int32_t(kernel::R32(object + 8)) < 0) return;
+    // (The passenger's seat, the owner after his first try: "lets try putting player 2 in the passenger seat next to
+    // jordan": the driver's seat mirrored, at head height. The driver's own was -0.5, 2.31, -1.28.)
+    static float eye_at[3] = {0.5f, 2.31f, -1.05f};
+    static bool read = false;
+    if (!read) {
+        read = true;
+        if (const char* v = std::getenv("S2_CAB_EYE")) std::sscanf(v, "%f,%f,%f", &eye_at[0], &eye_at[1], &eye_at[2]);
+    }
+    float r[4][3];  // the truck's rows: its x, its up, its z (the front is -z), its place
+    for (int i = 0; i < 4; i++)
+        for (int c = 0; c < 3; c++) r[i][c] = ReadF(truck + kMatrix + i * 0x10 + c * 4);
+    float cp = std::cos(g_cab_pitch), local[3] = {std::sin(g_cab_yaw) * cp, std::sin(g_cab_pitch), -std::cos(g_cab_yaw) * cp};
+    float eye[3], way[3], side[3], up[3];
+    for (int c = 0; c < 3; c++) {
+        eye[c] = r[3][c] + eye_at[0] * r[0][c] + eye_at[1] * r[1][c] + eye_at[2] * r[2][c];
+        way[c] = local[0] * r[0][c] + local[1] * r[1][c] + local[2] * r[2][c];
+    }
+    auto unit = [](float* v) {
+        float n = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (n > 1e-6f) v[0] /= n, v[1] /= n, v[2] /= n;
+    };
+    auto cross = [](const float* a, const float* b, float* out) {
+        out[0] = a[1] * b[2] - a[2] * b[1], out[1] = a[2] * b[0] - a[0] * b[2], out[2] = a[0] * b[1] - a[1] * b[0];
+    };
+    // (A Camera looks along its -z: with the row set to the way he looks, the first test showed the driver's face
+    // and the truck's bed behind it, run drv_a1.)
+    unit(way);
+    for (int c = 0; c < 3; c++) way[c] = -way[c];
+    cross(r[1], way, side);  // (the truck's up: on a ramp the view tilts with the cab)
+    unit(side);
+    cross(way, side, up);
+    for (int c = 0; c < 3; c++) side[c] *= g_cab_side;
+    uint32_t ecx = ctx.ecx, eax = ctx.eax;
+    ctx.ecx = object;
+    uint32_t m = kernel::CallGuest(ctx, 0x184EB0, {});  // (the object's matrix, to be written: the engine marks it moved)
+    if (m && mem::Spans(m, 0x3C)) {
+        const float* rows[4] = {side, up, way, eye};
+        for (int i = 0; i < 4; i++) {
+            std::memcpy(kernel::HostPtr(m + i * 0x10), rows[i], 12);
+            kernel::W32(m + i * 0x10 + 12, i == 3 ? 0x3F800000u : 0u);
+        }
+    }
+    ctx.ecx = ecx, ctx.eax = eax;
 }
 
 void Session(X86Context& ctx, bool wanted) {
@@ -1238,6 +1446,8 @@ void Session(X86Context& ctx, bool wanted) {
             before = now;
         } else before = ~0ull;
     }
+    Carried();
+    Cab(ctx);
     if (g_second_object) {
         // one view at once; two views again only after a quarter of a second without a scene (between two scenes
         // there can be a frame that is neither)
@@ -1278,6 +1488,8 @@ void Session(X86Context& ctx, bool wanted) {
     if (wanted && !g_second_object && (steady > 60 || back_now)) {
         SpawnSecond(ctx);
         if (g_second_object) SplitOn(ctx);
+        Carried();  // (on the truck ride he is out of sight from the frame he is made in)
+        Cab(ctx);
         steady = 0;
         g_arm_at = g_second_object ? g_frames + 5 : 0;
     }
@@ -1326,7 +1538,8 @@ void Controller2(input::Pad& p) {
     if (g_second_object) p.buttons &= ~(kBack | kStart);
     // Down, or in a scene (he is hidden then and comes back beside Player 1 after it): no controls. (In the first
     // chapter's opening, 220 s of scene, a test's Player 2 had walked 13 m off unseen.)
-    if (g_second_object && (g_down_until || g_one_view)) {
+    // (The same while his half is the driver's view: his right stick, read from g_pad2_raw, turns that view.)
+    if (g_second_object && (g_down_until || g_one_view || g_cab)) {
         bool connected = p.connected;
         p = {};
         p.connected = connected;
@@ -2369,7 +2582,7 @@ void DetailFrame(X86Context& ctx) {
             game_record::Mark("check: Player 1's camera is far from him");
         }
         if (second) {
-            bool playing2 = (kernel::R32(g_second + 0xB0) & 1) && !g_one_view && !g_stopped_now && !Down() && !(kernel::R32(g_second + 0xBC) & 0x600000);
+            bool playing2 = (kernel::R32(g_second + 0xB0) & 1) && !g_one_view && !g_cab && !g_stopped_now && !Down() && !(kernel::R32(g_second + 0xBC) & 0x600000);
             float d2 = c2.there ? apart(c2.eye, g_second_object) : 0;
             static uint64_t said5 = 0;
             if (trail2.Still(g_frames, g_second_object, c2, playing2) && g_frames - said5 > 600) {
@@ -2406,7 +2619,7 @@ void DetailFrame(X86Context& ctx) {
     static bool told = false;
     if (!told) {
         told = true;
-        game_detail::Line("f fields: frame, ms since the frame before, views (A one player, S split, O one view: a scene; p paused, m the game's time stopped without its pause menu: a movie or a level exit) | "
+        game_detail::Line("f fields: frame, ms since the frame before, views (A one player, S split, C split with Player 2's half the driver's view, O one view: a scene; p paused, m the game's time stopped without its pause menu: a movie or a level exit) | "
                           "1 = Player 1: x y z, facing, flags +B0, state +BC, health, insanity meter, class of what he uses (0 none) | c1 = his camera: eye x y z, "
                           "looking x y z, mode, modes on its stack, flags | 2 and c2 = Player 2 and his camera (- when there is none) | d1 = what Player 1's view drew "
                           "(with the 2D): draws, draws with fog, fog on, fog colour, fog start, fog end, ambient, lights, a mark of all its draws' fog and light "
@@ -2426,7 +2639,7 @@ void DetailFrame(X86Context& ctx) {
                            c.flags);
     };
     n += std::snprintf(line + n, sizeof line - size_t(n), "f %llu %.1f %c%s", (unsigned long long)g_frames, ms,
-                       g_one_view ? 'O' : second ? 'S' : 'A', g_paused_now ? "p" : g_stopped_now ? "m" : "");
+                       g_one_view ? 'O' : g_cab ? 'C' : second ? 'S' : 'A', g_paused_now ? "p" : g_stopped_now ? "m" : "");
     player(1, g_player, g_player_object, c1);
     if (second) player(2, g_second, g_second_object, c2);
     else n += std::snprintf(line + n, sizeof line - size_t(n), " | 2 - | c2 -");
@@ -2846,7 +3059,7 @@ void Frame(X86Context& ctx) {
         }
         game_menu::PauseTitle(ctx, g_pauser.load());
     }
-    if (g_teleport2.exchange(false) && g_second_object && !g_one_view) {
+    if (g_teleport2.exchange(false) && g_second_object && !g_one_view && !g_cab) {
         BesideFirst(ctx);
         LOGI("coop: Player 2 teleports to Player 1 (A+B+X+Y held five seconds)");
         // (his way out of a camera that is stuck, too: when it is not in its following mode or is not his, it is made
@@ -2925,7 +3138,7 @@ void Frame(X86Context& ctx) {
                 float x = -1, y = -1;
                 uint32_t eye = cams[v] && mem::Spans(cams[v], 0x284) ? kernel::R32(cams[v] + 0xA0) : 0;
                 float distance = eye ? ReadF(cams[v] + 0x280) : 0;
-                bool shown = !g_down_until;  // (Player 2 is out of sight while he is down, and sees nothing himself)
+                bool shown = !g_down_until && !g_cab;  // (Player 2 is out of sight while he is down, and sees nothing himself; nor on the truck ride: "i also saw the orange marker when there shouldnt be one", the owner, 2026-11-30)
                 if (eye && mem::Spans(eye, 0x60) && distance > 1e-4f && partner[v] && shown) {
                     float m[16], d[3];
                     std::memcpy(m, kernel::HostPtr(eye + kMatrix), 64);
@@ -3298,7 +3511,7 @@ X86_FUNC(sub_00025480) {
     // while the 2D was drawn; the mark is not chosen there, and it stayed. Seen again 2026-11-28 in the theatre scene
     // of 03b: in every picture with two players, in none with one.) His marks are put away as the method itself puts
     // them away (each part's method +0x7C).
-    if (game_coop::g_second && self == game_coop::g_second && game_coop::g_one_view && mem::Spans(self, 0x7E0)) {
+    if (game_coop::g_second && self == game_coop::g_second && (game_coop::g_one_view || game_coop::g_cab) && mem::Spans(self, 0x7E0)) {
         uint32_t eax = ctx.eax, ecx = ctx.ecx;
         for (uint32_t at : {0x7D4u, 0x7D8u, 0x7DCu}) {
             uint32_t part = kernel::R32(self + at);
@@ -3585,6 +3798,10 @@ X86_FUNC(sub_0018D130) {
     if (!object || !game_coop::ViewCamera2() || int32_t(kernel::R32(object + 8)) < 0 || norun) return;
     uint32_t camera = kernel::R32(object + game_coop::kClassObject);
     if (!camera) return;
+    if (game_coop::g_cab) {  // the driver's view: his Camera is set at the truck's driver's seat, not run
+        game_coop::CabCamera(ctx);
+        return;
+    }
     uint32_t ecx = ctx.ecx;
     ctx.ecx = camera;
     kernel::CallGuest(ctx, kernel::R32(kernel::R32(camera) + 0x18), {});
@@ -4742,8 +4959,25 @@ X86_FUNC(sub_0016C980) {
             game_coop::AsSecond as(game_coop::g_second);
             game_coop::Layer second(2);
             game_coop::OthersPieces out(manager, game_coop::g_player);
+            // (the driver's view: his own aiming mark and prompts are out of it too, he is not there to aim or pick up)
+            game_coop::OthersPieces own(manager, game_coop::g_cab ? game_coop::g_second : 0);
+            // (... and so is every aiming mark the manager has, the mounted gun's among them: screens of the marks'
+            // own kind, methods 0x341340. With the players' pieces out one "+" was still in the middle of his half,
+            // run drv_die1.)
+            uint32_t marks[16] = {}, states[16] = {};
+            int n = 0;
+            if (game_coop::g_cab && mem::Spans(manager, 0x5C)) {
+                uint32_t screens = kernel::R32(manager + 0x50), count = kernel::R32(manager + 0x58);
+                for (uint32_t i = 0; screens && count <= 256 && mem::Spans(screens, count * 4) && i < count && n < 16; i++) {
+                    uint32_t p = kernel::R32(screens + i * 4);
+                    if (p < 0x10000 || !mem::Spans(p, 0x28) || kernel::R32(p) != 0x341340 || kernel::R32(p + 0x24) <= 2) continue;
+                    marks[n] = p, states[n] = kernel::R32(p + 0x24), n++;
+                    kernel::W32(p + 0x24, 2);
+                }
+            }
             ctx.ecx = manager;
             kernel::CallGuest(ctx, draw, {});
+            for (int i = 0; i < n; i++) kernel::W32(marks[i] + 0x24, states[i]);
         }
         game_coop::g_layer_inside = false;
         if (!kernel::R32(manager + 0x98)) {
@@ -5636,7 +5870,7 @@ X86_FUNC(sub_00160D20) {
 namespace game_coop {
 bool NearerIsSecond(X86Context& ctx, uint32_t behaviour, uint32_t fn) {
     static const bool off = std::getenv("S2_COOP_NO_NEAREST") != nullptr;
-    if (off || !g_second_object || !g_second || !g_player_object || g_down_until || g_one_view || g_as_second) return false;
+    if (off || !g_second_object || !g_second || !g_player_object || g_down_until || g_one_view || g_cab || g_as_second) return false;
     if (!mem::Spans(behaviour, 0x20)) return false;
     uint32_t holder = kernel::R32(behaviour + 0x1C);
     if (holder < 0x10000 || !mem::Spans(holder, 0x14)) return false;
@@ -7389,7 +7623,7 @@ void CameraPull(uint32_t cam) {
     int i = cam2 && cam == cam2 ? 1 : 0;
     uint32_t body = i ? g_second_object : g_player_object, object = i ? g_camera2_object : kernel::R32(kGameCamera);
     Pull& p = g_pull[i];
-    if (!body || !object || !mem::Spans(object, 0x110) || kernel::R32(object + kClassObject) != cam || g_one_view || g_paused_now || g_stopped_now) {
+    if (!body || !object || !mem::Spans(object, 0x110) || kernel::R32(object + kClassObject) != cam || g_one_view || (i && g_cab) || g_paused_now || g_stopped_now) {
         p.empty = 0;
         return;
     }

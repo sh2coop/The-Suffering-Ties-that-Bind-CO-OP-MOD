@@ -1,0 +1,3 @@
+# pause and back, twice
+30 START
+34 START

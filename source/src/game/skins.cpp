@@ -82,6 +82,7 @@ int BodyOwner(uint32_t object);              // coop.cpp: 0 or 1 for a player's 
 uint32_t PlayerOf(int who);                  // the Player (class object) of player 0 or 1, 0 when none
 uint32_t DoublePlayerOf(int who);            // the Player of that player's stand-in, 0 when none
 bool DoubleOut(int who);                     // ... and it is out (its owner is in first person)
+void LevelFileOpened(const std::string& name);  // coop.cpp: a level's .lvl file is opened (the name in capitals)
 }
 
 namespace game_chief {  // chief.cpp: Chief's body from the owner's zip
@@ -648,6 +649,8 @@ void MakeChief(const std::vector<std::string>& asked) {
 }
 
 fs::path Replace(const std::vector<std::string>& parts) {
+    // (every file the game opens on the disc comes by here: coop.cpp is told which level's file was opened last)
+    if (!parts.empty() && parts.back().size() > 4 && Upper(parts.back()).rfind(".LVL") == parts.back().size() - 4) game_coop::LevelFileOpened(Upper(parts.back()));
     if (g_reading || parts.size() < 5) return {};
     static const bool off = std::getenv("S2_NO_SKINS") != nullptr;
     if (off) return {};
