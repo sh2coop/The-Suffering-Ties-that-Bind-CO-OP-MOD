@@ -1128,6 +1128,26 @@ void Downs(X86Context& ctx) {
     LOGI("coop: Player 2 is back beside Player 1");
 }
 
+// Hit Reacting (state 16) with no hit to react to. A Player's hit reaction is the record at +0x422: the hit routine
+// (0x29040) looks one up for each hit (0x113E0) and writes it there whether or not one was found, then begins state
+// 16 only when one was. A hit that finds none while he is already reacting to another leaves him in state 16 with
+// +0x422 = 0: its enter and its update (0x34940, 0x34C40) then do nothing, so nothing ever ends it (he stands still
+// and his controls do nothing), and its exit (0x34EE0) reads [[+0x422] + 4]: the game stops (read of 4). Found in
+// the 30-minute co-op soak of 2026-11-30 (runs\soak30): Player 2, down in the fire of 03b (class 607B301C, 124 hits
+// a second) and hidden, came back beside Player 1 in state 16 with +0x422 = 0, stood still for 25 s, and his
+// creature button (0x1C225 -> 0x25CD0 -> 0x25C10(16)) ended the game. The hook of 0x29040 below keeps the reaction
+// under way when a later hit finds none; this is the net under it: a Player in state 16 with no reaction is taken
+// out of it without its exit (which would stop the game), and the log says so.
+void StuckHitReacting(uint32_t player, const char* who) {
+    static const bool old = std::getenv("S2_COOP_OLD_HITS") != nullptr;  // (the game's own way, for a before test)
+    if (old || !player || !mem::Spans(player, 0x430)) return;
+    uint32_t states = kernel::R32(player + 0xBC);
+    if (!(states & 0x10000) || kernel::R32(player + 0x422)) return;
+    kernel::W32(player + 0xBC, states & ~0x10000u);
+    static int said = 0;
+    if (said++ < 20) LOGR("coop: %s was in Hit Reacting (16) with no hit to react to (+0x422 = 0, states %08X): taken out of it without its exit", who, states);
+}
+
 void Views(X86Context& ctx, bool one) {
     uint32_t view = kernel::R32(kViewPointer), second = ViewCamera2();
     if (!view || !second || one == g_one_view) return;
@@ -1199,6 +1219,8 @@ void Session(X86Context& ctx, bool wanted) {
         before = now;
     }
     if (g_second_object) Downs(ctx);
+    StuckHitReacting(g_player, "Player 1");
+    if (g_second) StuckHitReacting(g_second, "Player 2");
     {   // the record: Player 2's own Camera, when its mode, its flags or what it follows changes (the game's camera has
         // its line in InScene). Asked for on 2026-11-26: "there was a bug where his camera became fixed", and the
         // log of that session had nothing about his camera.
@@ -2749,6 +2771,32 @@ void Frame(X86Context& ctx) {
         LOGI("coop: test: Player 1's health %.1f of %.1f halved", ReadF(g_player + 0x16), ReadF(g_player + 0x1A));
         std::memcpy(kernel::HostPtr(g_player + 0x16), &health, 4);
     }
+    // tests: S2_COOP_KILL=<frame>[|<frame>...] kills Player 1 at each of those frames through the Player's own "you are
+    // hurt" method (0x28E00: this = his class object, the amount, by whom), as a creature's blow would: his death,
+    // the game's death screen and what it offers then are the game's own.
+    {
+        static std::vector<uint64_t> kill_at = [] {
+            std::vector<uint64_t> at;
+            const char* v = std::getenv("S2_COOP_KILL");
+            for (const char* p = v; p && *p;) {
+                at.push_back(uint64_t(std::atoll(p)));
+                p = std::strpbrk(p, "|,");
+                if (p) p++;
+            }
+            return at;
+        }();
+        if (g_player && std::find(kill_at.begin(), kill_at.end(), g_frames) != kill_at.end()) {
+            float amount = ReadF(g_player + 0x1A) * 4.0f + 1000.0f;
+            uint32_t bits, ecx = ctx.ecx;
+            std::memcpy(&bits, &amount, 4);
+            LOGI("coop: test: Player 1 (health %.1f of %.1f) is hurt %.0f to kill him; Player 2 %s", ReadF(g_player + 0x16), ReadF(g_player + 0x1A),
+                 amount, g_second ? "is in" : "is not in");
+            ctx.ecx = g_player;
+            kernel::CallGuest(ctx, 0x28E00, {bits, 0u});
+            ctx.ecx = ecx;
+            LOGI("coop: test: Player 1's health after the blow %.1f", ReadF(g_player + 0x16));
+        }
+    }
     // Controller 1 is Player 1 and controller 2 is Player 2. (Alone, the game gives slot 0 to the first controller
     // that has a button pressed.)
     if (g_second || g_wanted) {
@@ -3423,8 +3471,7 @@ X86_FUNC(sub_0002DA30) {
                  after > count ? "he is looking at it" : "he is not looking at it");
     }
 }
-COOP_COUNT(00029040)
-// (0x28E00, the Player is hurt: counted in its hook at the end of this file)
+// (0x29040, the Player's hit routine, and 0x28E00, the Player is hurt: counted in their hooks further down)
 COOP_COUNT(0001F2E0)
 
 // Control manager: is this binding's control locked by another input user? (this = manager, binding, user, exact).
@@ -5099,6 +5146,26 @@ X86_FUNC(sub_00028E00) {
     }
     __imp__sub_00028E00(ctx, base);
     game_coop::g_hit_by = before;
+}
+
+// A Player's hit routine (this = the Player): a hit that finds no reaction of its own (+0x422 written 0) while he is
+// reacting to another (state 16) keeps the reaction under way. Without this he stayed in state 16 for good and the
+// end of it stopped the game (see StuckHitReacting). S2_COOP_OLD_HITS=1: as the game does it (for a before test).
+X86_EXTERN_FUNC(__imp__sub_00029040);
+X86_FUNC(sub_00029040) {
+    game_coop::Count(0x29040, ctx.ecx);
+    static const bool old = std::getenv("S2_COOP_OLD_HITS") != nullptr;
+    uint32_t player = ctx.ecx;
+    bool ok = !old && player && mem::Spans(player, 0x430);
+    uint32_t before = ok ? kernel::R32(player + 0x422) : 0;
+    __imp__sub_00029040(ctx, base);
+    if (ok && before && !kernel::R32(player + 0x422) && (kernel::R32(player + 0xBC) & 0x10000)) {
+        kernel::W32(player + 0x422, before);
+        static int said = 0;
+        if (said++ < 20)
+            LOGI("coop: a hit found no reaction while %s was reacting to another: the reaction under way is kept (+0x422 %08X)",
+                 player == game_coop::g_player ? "Player 1" : player == game_coop::g_second ? "Player 2" : "a Player", before);
+    }
 }
 
 X86_EXTERN_FUNC(__imp__sub_0016AF00);
@@ -7262,8 +7329,19 @@ X86_FUNC(sub_000259B0) {
 // before address 0. The game stopped with that the moment a first-person player crouched (runs thr3 and thr5,
 // 2026-11-27: the stand-in crouches with him since it reads his crouch button). Nothing is switched for a stand-in.
 X86_EXTERN_FUNC(__imp__sub_0003B0C0);
+// The same holds for a Player whose Collider is not made yet: Player 2 on the frames between his making and his
+// first Detect. With his stick or a button held as he came in, his first state's enter reached this routine (through
+// 0x3B1A0) and the game stopped writing at FFFFFFC4 (runs heap01b_5 and _6, 2026-11-30: chapter 9, a slow start that
+// made him at 20.1 s, as the pad script began). So: nothing is switched for a body that has no parts list.
 X86_FUNC(sub_0003B0C0) {
-    if (game_coop::DoubleOf(ctx.ecx) >= 0) {
+    uint32_t body = mem::Spans(ctx.ecx, 0xF4) ? kernel::R32(ctx.ecx + 0xF0) : 0;
+    bool no_parts = !body || !mem::Spans(body, 0x126) || !kernel::R32(body + 0x122);
+    static const bool old = std::getenv("S2_COOP_OLD_CROUCH") != nullptr;  // (the game's own way, for a before test)
+    if (game_coop::DoubleOf(ctx.ecx) >= 0 || (no_parts && !old)) {
+        static int said = 0;
+        if (no_parts && game_coop::DoubleOf(ctx.ecx) < 0 && said++ < 10)
+            LOGI("coop: a Player with no body parts yet (%s, body %08X) is not switched to %s", ctx.ecx == game_coop::g_second ? "Player 2" : "Player 1",
+                 body, kernel::R32(ctx.esp + 4) ? "crouching" : "upright");
         kernel::Return(ctx, 0, 1);
         return;
     }
