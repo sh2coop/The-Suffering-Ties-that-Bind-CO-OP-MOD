@@ -1479,6 +1479,7 @@ void TestExit(X86Context& ctx);
 void TestCensus(X86Context& ctx);
 void TestMeter(X86Context& ctx);
 void TestCall(X86Context& ctx);
+void TestSend(X86Context& ctx);
 void TestBody();
 void TestSound(X86Context& ctx);
 void TestSounds(X86Context& ctx);
@@ -2701,6 +2702,7 @@ void Frame(X86Context& ctx) {
     Flashlights();
     TestMeter(ctx);
     TestCall(ctx);
+    TestSend(ctx);
     TestBody();
     TrailStep();
     Ears();
@@ -3079,6 +3081,19 @@ void Frame(X86Context& ctx) {
         char zoom[64] = "";
         if (cameras && mem::Spans(cameras, 0x284))
             std::snprintf(zoom, sizeof zoom, "; zoom %.4f %.4f", ReadF(cameras + 0x280), second_view && mem::Spans(second_view, 0x284) ? ReadF(second_view + 0x280) : 0.0f);
+        // tests: S2_CAM_TRACE=1: each follow Camera's distances, once a second (the mode's update 0x107440: +0x6A the
+        // distance it is set to, +0x6E the one wanted now (times the view's zoom, less what is in the way), +0x72 what
+        // the collision 0x107180 found, +0x3E the one in use, +0x3A, +0x46 "at once", +0x4A the wait before it eases)
+        static const bool cam_trace = std::getenv("S2_CAM_TRACE") != nullptr;
+        if (cam_trace)
+            for (uint32_t object : {kernel::R32(kGameCamera), g_camera2_object}) {
+                uint32_t cam = object && mem::Spans(object, 0x110) ? kernel::R32(object + kClassObject) : 0;
+                if (!cam || !mem::Spans(cam, 0x130)) continue;
+                LOGI("camera trace: %s: set %.2f wanted %.2f found %.2f in use %.2f (+3A %.2f) at once %u wait %.2f; box %.1f %.1f %.1f to %.1f %.1f %.1f; at %.2f %.2f %.2f",
+                     object == g_camera2_object ? "Player 2's" : "Player 1's", ReadF(cam + 0x6A), ReadF(cam + 0x6E), ReadF(cam + 0x72), ReadF(cam + 0x3E), ReadF(cam + 0x3A),
+                     kernel::R32(cam + 0x46), ReadF(cam + 0x4A), ReadF(cam + 0x10E), ReadF(cam + 0x112), ReadF(cam + 0x116), ReadF(cam + 0x11A), ReadF(cam + 0x11E),
+                     ReadF(cam + 0x122), ReadF(object + kPosition), ReadF(object + kPosition + 4), ReadF(object + kPosition + 8));
+            }
         LOGI("state: Player 1 %08X %08X %02X meter %.0f morality %.0f%s; %u view cameras, %s%s", kernel::R32(g_player + 0xB0), kernel::R32(g_player + 0xBC), kernel::R32(g_player + 0xC0) & 0x7F,
              ReadF(g_player + 0x48A), ReadF(g_player + 0x482), two, view ? kernel::R32(view + kViewCount) : 0,
              g_one_view ? "one view" : g_second_object ? "split" : "alone", zoom);
@@ -6284,6 +6299,26 @@ void TestCall(X86Context& ctx) {
     kernel::CallGuest(ctx, fn, {0});
     ctx.ecx = ecx;
 }
+// S2_TEST_SEND="<frame>,<class in hex>,<which of them>,<message in hex>[|...]": at that frame Player 1's object sends
+// that message (1 is "On") to an object of that class, as a level's own object would: a way to set off what a level
+// keeps for its end (the films of the endings, a boss's arena) without playing up to it.
+void TestSend(X86Context& ctx) {
+    static const char* v = std::getenv("S2_TEST_SEND");
+    if (!v || !g_player_object) return;
+    for (const char* c = v; c && *c; c = std::strpbrk(c, ";|") ? std::strpbrk(c, ";|") + 1 : nullptr) {
+        unsigned long long frame = 0;
+        unsigned cls = 0, message = 0;
+        int which = 0, n = 0;
+        if (std::sscanf(c, "%llu,%x,%d,%x", &frame, &cls, &which, &message) < 4 || g_frames != frame) continue;
+        uint32_t target = 0;
+        EachObject([&](uint32_t object) {
+            if (ClassOf(object) == cls && n++ == which) target = object;
+        });
+        LOGR("test: message %X sent to object %08X, number %d of %d of class %08X (at %.1f %.1f %.1f)", message, target, which, n, cls,
+             target ? ReadF(target + kPosition) : 0.0f, target ? ReadF(target + kPosition + 4) : 0.0f, target ? ReadF(target + kPosition + 8) : 0.0f);
+        if (target) RageHand(ctx, g_player_object, target, message);
+    }
+}
 }  // namespace game_coop
 
 // ---- the arrow above the partner's head, and Player 2's ammunition, on the screen -----------------------------------
@@ -7328,6 +7363,79 @@ X86_FUNC(sub_000259B0) {
 // stand-in has none): 0x199790 says -1, and for "upright" the routine writes through that all the same, 0x3C bytes
 // before address 0. The game stopped with that the moment a first-person player crouched (runs thr3 and thr5,
 // 2026-11-27: the stand-in crouches with him since it reads his crouch button). Nothing is switched for a stand-in.
+// ---- a follow camera that has got outside the level ---------------------------------------------------------------
+// The follow mode's update (0x107440) asks 0x107180 (this = the Camera) what stands between the player and where the
+// camera wants to be. The answer is at +0x72 and the update takes the larger of it and the number wanted (+0x6E: the
+// camera's setting +0x6A times the view's zoom; a larger number is a camera nearer the player: 10.85 is 5 m behind
+// him, 13.93 is 2.3 m). Where the wall behind the player is not in that question's answer the camera goes through
+// it, stands outside the level and its view draws nothing: the owner's save 23D3CB01DF04 comes up that way for both
+// players (the camera is put behind Player 1 as he faces, through the wall he stands against; found 0.00, each view
+// 1 to 4 draws, and a small move of the stick does not help: run wall3, 2026-11-30). The game alone does the same.
+// Here: a follow camera whose view has drawn next to nothing for a fifth of a second is drawn in, step by step,
+// until its view draws again; it is let out again slowly once its player moves or turns it (and drawn in again if
+// the view empties). S2_COOP_NO_CAMERA_PULL=1: as before (tests).
+namespace game_coop {
+struct Pull {
+    float found = 0;        // what +0x72 is kept at least at (0: nothing)
+    int empty = 0;          // frames in a row the view drew next to nothing
+    float at[3] = {0, 0, 0}, way[3] = {0, 0, 0};  // the player's place and the camera's look when it was last drawn in
+    uint64_t frame = 0;
+};
+Pull g_pull[2];
+void CameraPull(uint32_t cam) {
+    static const bool off = std::getenv("S2_COOP_NO_CAMERA_PULL") != nullptr;
+    if (off || !cam || !mem::Spans(cam, 0x80) || !InLevel()) return;
+    uint32_t cam2 = g_camera2_object && mem::Spans(g_camera2_object, 0x110) ? kernel::R32(g_camera2_object + kClassObject) : 0;
+    int i = cam2 && cam == cam2 ? 1 : 0;
+    uint32_t body = i ? g_second_object : g_player_object, object = i ? g_camera2_object : kernel::R32(kGameCamera);
+    Pull& p = g_pull[i];
+    if (!body || !object || !mem::Spans(object, 0x110) || kernel::R32(object + kClassObject) != cam || g_one_view || g_paused_now || g_stopped_now) {
+        p.empty = 0;
+        return;
+    }
+    if (p.frame == g_frames) {  // (once a frame)
+        if (p.found > 0 && ReadF(cam + 0x72) < p.found) std::memcpy(kernel::HostPtr(cam + 0x72), &p.found, 4);
+        return;
+    }
+    p.frame = g_frames;
+    constexpr uint32_t kNothing = 8;  // (an empty view still has its 2D: 1 to 4 draws)
+    constexpr float kStep = 0.5f, kMost = 16.0f, kEase = 0.02f;
+    bool drew = g_pass_last[i].draws > kNothing;
+    p.empty = drew ? 0 : p.empty + 1;
+    float here[3], way[3];
+    for (int k = 0; k < 3; k++) here[k] = ReadF(body + kPosition + k * 4), way[k] = ReadF(object + kMatrix + 0x20 + k * 4);
+    if (p.empty >= 12) {
+        float from = std::max(p.found, std::max(ReadF(cam + 0x6E), ReadF(cam + 0x72)));
+        if (from < kMost) {
+            if (p.found == 0)
+                LOGI("coop: Player %d's camera is outside the level (its view drew %u things for %d frames; wanted %.2f, found %.2f): it is drawn in", i + 1,
+                     g_pass_last[i].draws, p.empty, ReadF(cam + 0x6E), ReadF(cam + 0x72));
+            p.found = std::min(kMost, from + kStep);
+            std::memcpy(p.at, here, sizeof here), std::memcpy(p.way, way, sizeof way);
+        }
+        p.empty = 6;  // (the next step after six more empty frames)
+    } else if (p.found > 0 && drew) {
+        // let out again, slowly, once he has moved or turned the camera
+        float moved = 0, turned = 0;
+        for (int k = 0; k < 3; k++) moved += (here[k] - p.at[k]) * (here[k] - p.at[k]), turned += way[k] * p.way[k];
+        if (moved > 0.3f * 0.3f || turned < 0.995f) {
+            p.found -= kEase;
+            if (p.found <= ReadF(cam + 0x6E)) {
+                p.found = 0;
+                LOGI("coop: Player %d's camera is let out again", i + 1);
+            }
+        }
+    }
+    if (p.found > 0 && ReadF(cam + 0x72) < p.found) std::memcpy(kernel::HostPtr(cam + 0x72), &p.found, 4);
+}
+}  // namespace game_coop
+X86_EXTERN_FUNC(__imp__sub_00107180);
+X86_FUNC(sub_00107180) {
+    uint32_t cam = ctx.ecx;
+    __imp__sub_00107180(ctx, base);
+    game_coop::CameraPull(cam);
+}
+
 X86_EXTERN_FUNC(__imp__sub_0003B0C0);
 // The same holds for a Player whose Collider is not made yet: Player 2 on the frames between his making and his
 // first Detect. With his stick or a button held as he came in, his first state's enter reached this routine (through

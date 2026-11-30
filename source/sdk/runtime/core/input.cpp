@@ -45,11 +45,61 @@ bool LocalFirst() {
     return !off;
 }
 
+// [local change, The Suffering: Ties That Bind] A controller that comes back takes the port it had. Two wireless
+// controllers that both went to sleep and were woken in the other order came back as each other's player (the test
+// of 2026-11-30, S2_TEST_UNPLUG: the first one back took the lowest free port). Each port remembers who left it:
+// maker and product numbers, name, serial number and device path. One that comes back goes to the free port that
+// knows it best (the same serial number, else the same path, else the same maker, product and name); one that no
+// free port knows takes the lowest free port, as before. Two alike in everything cannot be told apart: as before.
+// S2_NO_PORT_MEMORY=1: as before (for a before test).
+struct Who {
+    bool known = false;
+    uint16_t vendor = 0, product = 0;
+    std::string name, serial, path;
+};
+Who g_left[4];
+Who WhoIs(SDL_JoystickID id) {
+    Who w;
+    w.known = true;
+    w.vendor = SDL_GetJoystickVendorForID(id);
+    w.product = SDL_GetJoystickProductForID(id);
+    const char* name = SDL_GetGamepadNameForID(id);
+    const char* path = SDL_GetGamepadPathForID(id);
+    w.name = name ? name : "";
+    w.path = path ? path : "";
+    return w;
+}
+int Alike(const Who& left, const Who& now) {
+    if (!left.known || left.vendor != now.vendor || left.product != now.product || left.name != now.name) return 0;
+    if (!left.serial.empty() && left.serial == now.serial) return 3;
+    if (!left.path.empty() && left.path == now.path) return 2;
+    return 1;
+}
+
 void AddPad(SDL_JoystickID id) {
     for (SDL_Gamepad* pad : g_pads)
         if (pad && SDL_GetGamepadID(pad) == id) return;
     SDL_Gamepad** slot = std::find(std::begin(g_pads), std::end(g_pads), nullptr);
     if (slot == std::end(g_pads)) return;
+    static const bool no_memory = std::getenv("S2_NO_PORT_MEMORY") != nullptr;
+    if (!no_memory) {
+        Who now = WhoIs(id);
+        if (SDL_Gamepad* probe = SDL_OpenGamepad(id)) {  // (the serial number is only known of an open one)
+            const char* serial = SDL_GetGamepadSerial(probe);
+            now.serial = serial ? serial : "";
+            SDL_CloseGamepad(probe);
+        }
+        int best = 0, at = -1;
+        for (int i = 0; i < 4; i++) {
+            int a = g_pads[i] ? 0 : Alike(g_left[i], now);
+            if (a > best) best = a, at = i;
+        }
+        if (at >= 0 && &g_pads[at] != slot) {
+            LOGI("input: the controller that comes in (%s) had port %d before: it takes it again, not the lowest free one (%d)", now.name.c_str(), at + 1,
+                 int(slot - g_pads) + 1);
+            slot = &g_pads[at];
+        }
+    }
     *slot = SDL_OpenGamepad(id);
     const char* name = *slot ? SDL_GetGamepadName(*slot) : SDL_GetError();
     LOGI("input: controller %d %s: %s", int(slot - g_pads) + 1, *slot ? "plugged in" : "failed to open", name ? name : "");
@@ -69,6 +119,18 @@ void AddPad(SDL_JoystickID id) {
 void RemovePad(SDL_JoystickID id) {
     for (int i = 0; i < 4; i++) {
         if (!g_pads[i] || SDL_GetGamepadID(g_pads[i]) != id) continue;
+        {   // who leaves this port (see AddPad)
+            Who& w = g_left[i];
+            w.known = true;
+            w.vendor = SDL_GetGamepadVendor(g_pads[i]);
+            w.product = SDL_GetGamepadProduct(g_pads[i]);
+            const char* name = SDL_GetGamepadName(g_pads[i]);
+            const char* serial = SDL_GetGamepadSerial(g_pads[i]);
+            const char* path = SDL_GetGamepadPath(g_pads[i]);
+            w.name = name ? name : "";
+            w.serial = serial ? serial : "";
+            w.path = path ? path : "";
+        }
         SDL_CloseGamepad(g_pads[i]);
         g_pads[i] = nullptr;
         g_source[i] = Source::Unknown;
@@ -111,6 +173,29 @@ struct TestPress {
 std::vector<TestPress> g_test_presses;
 std::vector<SDL_Joystick*> g_test_pads;
 const auto g_test_start = std::chrono::steady_clock::now();
+struct TestUnplug {
+    int pad;
+    double at, back;
+    int done = 0;  // 1: taken away, 2: back
+};
+std::vector<TestUnplug> g_test_unplugs;
+SDL_Joystick* MakeTestPad(int i) {
+    SDL_VirtualJoystickDesc d;
+    SDL_INIT_INTERFACE(&d);
+    d.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    d.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    static char names[4][32];  // (SDL keeps the pointer)
+    char* name = names[i & 3];
+    std::snprintf(name, 32, "Test controller %d", i + 1);
+    d.name = name;
+    d.vendor_id = 0x1234;  // (numbers of their own, so that each can be known again when it comes back)
+    d.product_id = uint16_t(1 + i);
+    SDL_JoystickID id = SDL_AttachVirtualJoystick(&d);
+    SDL_Joystick* joy = id ? SDL_OpenJoystick(id) : nullptr;
+    LOGI("input: test: %s %s", name, joy ? "made" : SDL_GetError());
+    return joy;
+}
 void MakeTestPads() {
     const char* v = std::getenv("S2_TEST_VPADS");
     if (!v) return;
@@ -131,25 +216,32 @@ void MakeTestPads() {
         g_test_presses.push_back(p);
         most = std::max(most, p.pad);
     }
-    for (int i = 0; i < most; i++) {
-        SDL_VirtualJoystickDesc d;
-        SDL_INIT_INTERFACE(&d);
-        d.type = SDL_JOYSTICK_TYPE_GAMEPAD;
-        d.naxes = SDL_GAMEPAD_AXIS_COUNT;
-        d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
-        static char names[4][32];  // (SDL keeps the pointer)
-        char* name = names[i & 3];
-        std::snprintf(name, 32, "Test controller %d", i + 1);
-        d.name = name;
-        SDL_JoystickID id = SDL_AttachVirtualJoystick(&d);
-        SDL_Joystick* joy = id ? SDL_OpenJoystick(id) : nullptr;
-        g_test_pads.push_back(joy);
-        LOGI("input: test: %s %s", name, joy ? "made" : SDL_GetError());
+    for (int i = 0; i < most; i++) g_test_pads.push_back(MakeTestPad(i));
+    // S2_TEST_UNPLUG="<pad>,<second>,<second it is back>[|...]": that test controller is taken away at the first
+    // second and plugged in again at the other (0: never), as a controller that is unplugged or goes to sleep
+    for (const char* c = std::getenv("S2_TEST_UNPLUG"); c && *c; c = std::strpbrk(c, ";|") ? std::strpbrk(c, ";|") + 1 : nullptr) {
+        TestUnplug u{0, 0, 0};
+        if (std::sscanf(c, "%d,%lf,%lf", &u.pad, &u.at, &u.back) >= 2 && u.pad >= 1 && u.pad <= most) g_test_unplugs.push_back(u);
     }
 }
 void PressTestPads() {
     if (g_test_pads.empty()) return;
     double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_test_start).count();
+    for (TestUnplug& u : g_test_unplugs) {
+        SDL_Joystick*& joy = g_test_pads[u.pad - 1];
+        if (u.done == 0 && t >= u.at && joy) {
+            SDL_JoystickID id = SDL_GetJoystickID(joy);
+            SDL_CloseJoystick(joy);
+            SDL_DetachVirtualJoystick(id);
+            joy = nullptr;
+            u.done = 1;
+            LOGI("input: test: test controller %d is taken away", u.pad);
+        } else if (u.done == 1 && u.back > 0 && t >= u.back) {
+            joy = MakeTestPad(u.pad - 1);
+            u.done = 2;
+            LOGI("input: test: test controller %d is plugged in again", u.pad);
+        }
+    }
     for (size_t i = 0; i < g_test_pads.size(); i++) {
         if (!g_test_pads[i]) continue;
         bool down[SDL_GAMEPAD_BUTTON_COUNT] = {};

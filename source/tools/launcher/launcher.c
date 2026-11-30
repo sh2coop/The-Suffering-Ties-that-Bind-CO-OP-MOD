@@ -61,6 +61,29 @@ static int FindWithExt(const wchar_t* dir, const wchar_t* ext, wchar_t* out, siz
     return found;
 }
 
+// Is the file an Xbox disc image? The same test the game makes (the volume's name "MICROSOFT*XBOX*MEDIA" 32 sectors
+// into the game's partition, which begins at the file's start or, in a whole-disc image, at 0x18300000).
+// -> 1 yes, 0 no, 2 no and it is an ordinary CD or DVD image ("CD001" at sector 16: a PlayStation 2 disc is one).
+// (A friend who dropped another disc's image got "Put the game in the assets folder" from the game after the whole
+// image had been copied: the test of 2026-11-30 with the PlayStation 2 release.)
+static int XboxImage(const wchar_t* path) {
+    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 1;  // (cannot look: the game will say what is wrong)
+    int kind = 0;
+    static const LONGLONG at[3] = {0x10000, 0x18300000LL + 0x10000, 0x8001};
+    for (int i = 0; i < 3 && kind == 0; i++) {
+        char name[20] = {0};
+        LARGE_INTEGER to;
+        DWORD got = 0;
+        to.QuadPart = at[i];
+        if (!SetFilePointerEx(h, to, NULL, FILE_BEGIN) || !ReadFile(h, name, 20, &got, NULL) || got != 20) continue;
+        if (i < 2 && !memcmp(name, "MICROSOFT*XBOX*MEDIA", 20)) kind = 1;
+        if (i == 2 && !memcmp(name, "CD001", 5)) kind = 2;
+    }
+    CloseHandle(h);
+    return kind;
+}
+
 // An image, or the disc's files, one folder deep at most (people unpack an archive into a folder of its own).
 // -> 1 an .iso (out is the file), 2 files (out is the folder with default.xbe), 0 nothing, 3 only an archive
 static int FindGame(const wchar_t* dir, wchar_t* out, size_t count, int depth) {
@@ -318,6 +341,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show) {
             return 0;
         }
         if (kind == 1) {
+            int xbox = XboxImage(found);
+            if (xbox != 1) {
+                const wchar_t* name = wcsrchr(found, L'\\') ? wcsrchr(found, L'\\') + 1 : found;
+                wchar_t text[900];
+                _snwprintf(text, 900, L"\"%ls\" is not an Xbox disc image.%ls\n\nThis port is built from the original Xbox release of The Suffering: Ties That Bind "
+                           L"(USA / Europe). The PlayStation 2 and PC releases cannot be used.\n\nPut your Xbox disc image (a file ending in .iso) into the "
+                           L"\"drop xbox iso here\" folder in place of this file, then double-click \"Build Recomp\" again.\n\nThe folder opens now.",
+                           name, xbox == 2 ? L" It looks like the image of another kind of disc (a PlayStation 2 or PC disc)." : L"");
+                Tell(text, MB_ICONERROR);
+                if (!_wgetenv(L"S2_QUIET")) ShellExecuteW(NULL, L"open", og, NULL, NULL, SW_SHOWNORMAL);
+                return 1;
+            }
             wchar_t to[MAX_PATH * 2];
             _snwprintf(to, MAX_PATH * 2, L"%ls\\game.iso", assets);
             if (!CreateHardLinkW(to, found, NULL)) {  // another drive, or a file system without links: a copy

@@ -1,0 +1,11 @@
+# in a level: pause, Load Game, the first save in the list, Yes
+20 START
+21.5 DOWN
+22.3 DOWN
+23.5 A
+27 A
+29 LEFT
+30.5 A
+# then, after the picture is back: turn the camera, walk
+48 RSL 0.8
+52 LS 1.5
