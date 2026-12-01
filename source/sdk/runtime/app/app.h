@@ -20,26 +20,11 @@ inline constexpr uint32_t kFpsCapRefresh = 1;  // fps_cap: just under the monito
 struct Settings {
     DisplayMode display_mode = DisplayMode::Borderless;
     uint32_t width = 0, height = 0;  // 0 is the desktop mode
-    // [local change, The Suffering: Ties That Bind] 150 by default: the frame is drawn 1.5 times larger than shown
-    // ("Smooth edges" in the Options; the owner's choice of 2026-12-01). Settings key smooth_edges: every earlier
-    // version saved render_percent = 100, its default then, so that key is no longer read.
-    uint32_t render_percent = 150;   // of the output height
+    uint32_t render_percent = 100;   // of the output height
     uint32_t fps_cap = 60;           // 0 unlimited, kFpsCapRefresh the monitor's refresh rate
     bool thread_turns = true;        // [local change, The Suffering: Ties That Bind] kernel/gate.h: the title's threads run one at a time
     bool vsync = true;
-    // [local change, The Suffering: Ties That Bind] 16x by default (settings key texture_filtering; the older key
-    // anisotropic_filtering was saved as 0 by every earlier version, so it is only read when above 0); 0 as the game asks
-    uint32_t aniso = 16;
-    // [local change, The Suffering: Ties That Bind] sharpening of the finished frame as it is shown, 0 to 100 (d3d12.cpp
-    // BlitFrame, contrast adaptive); settings key sharpness (version 85 saved "sharpen" = 50 for everyone, its
-    // default then: not read, so the new default reaches every player)
-    uint32_t sharpen = 40;
-    // [local change, The Suffering: Ties That Bind] local contrast of the finished frame, 0 to 100 (d3d12.cpp
-    // BlitFrame; 50 is the "medium" the owner chose on 2026-12-01)
-    uint32_t clarity = 50;
-    // [local change, The Suffering: Ties That Bind] movie pictures are made larger along their edges before they are
-    // drawn (d3d12.cpp MovieCopy); settings key movie_upscale
-    bool movie_upscale = true;
+    uint32_t aniso = 0;              // 0 as the game asks
     bool custom_textures = true;     // images in textures\replacement\ beside the exe replace the game's
     bool dump_textures = false;      // each texture once into textures\dumps\ beside the exe
     uint32_t texture_dump_format = 0;  // 0 PNG, 1 DDS

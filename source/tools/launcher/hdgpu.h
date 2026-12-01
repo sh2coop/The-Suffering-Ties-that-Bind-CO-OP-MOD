@@ -12,12 +12,9 @@
 #include <d3d11.h>
 #include <d3dcompiler.h>
 
-// 18 convolutions (realesr-animevideov3, the HD textures) or 34 (realesr-general-x4v3, the menus' HD textures): told apart
-// by the weights' size in HdGpuOpen
-#define HDG_MOST 34
-#define kHdgIn(l) ((l) == 0 ? 3 : 64)
-#define kHdgOut(l) ((l) == g_hdg_layers - 1 ? 48 : 64)
-static int g_hdg_layers = 18;
+#define HDG_LAYERS 18
+static const int kHdgIn[HDG_LAYERS] = {3, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64};
+static const int kHdgOut[HDG_LAYERS] = {64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 48};
 
 static const char kHdgConv[] =
     "cbuffer P : register(b0) { uint W; uint H; uint IC; uint WOFF; uint BOFF; uint AOFF; uint PRELU; uint pad; };\n"
@@ -97,7 +94,7 @@ typedef struct {
     ID3D11ShaderResourceView *img_view, *a_view, *b_view;
     ID3D11UnorderedAccessView *a_uav, *b_uav, *out_uav;
     uint32_t cap;                           // pixels the buffers hold at 1x
-    uint32_t woff[HDG_MOST], boff[HDG_MOST], aoff[HDG_MOST];
+    uint32_t woff[HDG_LAYERS], boff[HDG_LAYERS], aoff[HDG_LAYERS];
     int warp;
 } HdGpu;
 static HdGpu g_hdg;
@@ -196,31 +193,28 @@ static int HdgEnsure(uint32_t pixels) {
 }
 
 // the weights (the ncnn file's bytes) -> 1 ready
-// (called again with other weights it changes the network on the device it has: the textures use two, see hdtex.h)
 static int HdGpuOpen(const uint8_t* bin, size_t size) {
-    int again = g_hdg.dev != NULL;
     HMODULE compiler = LoadLibraryW(L"d3dcompiler_47.dll");
     HdgCompileFn compile = compiler ? (HdgCompileFn)GetProcAddress(compiler, "D3DCompile") : NULL;
     if (!compile) { HdLog(L"d3dcompiler_47.dll is missing"); return 0; }
     D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0, got;
     const wchar_t* force_warp = _wgetenv(L"S2_HD_WARP");   // tests: the processor path
-    HRESULT hr = again ? S_OK : force_warp ? E_FAIL : D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, &level, 1, D3D11_SDK_VERSION, &g_hdg.dev, &got, &g_hdg.ctx);
+    HRESULT hr = force_warp ? E_FAIL : D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, &level, 1, D3D11_SDK_VERSION, &g_hdg.dev, &got, &g_hdg.ctx);
     if (FAILED(hr)) {
         hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_WARP, NULL, 0, &level, 1, D3D11_SDK_VERSION, &g_hdg.dev, &got, &g_hdg.ctx);
         g_hdg.warp = 1;
     }
     if (FAILED(hr)) { HdLog(L"no Direct3D 11 device (0x%08lx)", hr); return 0; }
 
-    g_hdg_layers = size == 2435272 ? 34 : 18;
     // the weights as float4s: per layer [in][9][out/4], then the bias [out/4], then the PReLU slopes [out/4]
     uint32_t total = 0;
-    for (int l = 0; l < g_hdg_layers; l++) total += (kHdgIn(l) * 9 + 2) * (kHdgOut(l) / 4);
+    for (int l = 0; l < HDG_LAYERS; l++) total += (kHdgIn[l] * 9 + 2) * (kHdgOut[l] / 4);
     float* w = (float*)calloc((size_t)total * 4, sizeof(float));
     size_t at = 0;
     uint32_t f4 = 0;
     int ok = 1;
-    for (int l = 0; l < g_hdg_layers && ok; l++) {
-        int in = kHdgIn(l), oc = kHdgOut(l);
+    for (int l = 0; l < HDG_LAYERS && ok; l++) {
+        int in = kHdgIn[l], oc = kHdgOut[l];
         uint32_t tag;
         if (at + 4 > size) { ok = 0; break; }
         memcpy(&tag, bin + at, 4);
@@ -242,7 +236,7 @@ static int HdGpuOpen(const uint8_t* bin, size_t size) {
         at += oc * 4;
         f4 += oc / 4;
         g_hdg.aoff[l] = f4;
-        if (l < g_hdg_layers - 1) {
+        if (l < HDG_LAYERS - 1) {
             if (at + oc * 4 > size) { ok = 0; break; }
             memcpy(w + (size_t)f4 * 4, bin + at, oc * 4);
             at += oc * 4;
@@ -254,12 +248,9 @@ static int HdGpuOpen(const uint8_t* bin, size_t size) {
         free(w);
         return 0;
     }
-    HDG_RELEASE(g_hdg.weights_view);
-    HDG_RELEASE(g_hdg.weights);
     g_hdg.weights = HdgBuffer(total, 16, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE, 0, w);
     free(w);
     g_hdg.weights_view = HdgView(g_hdg.weights, total);
-    if (again) return g_hdg.weights_view != NULL;
     g_hdg.params = HdgBuffer(1, 32, D3D11_BIND_CONSTANT_BUFFER, D3D11_USAGE_DEFAULT, 0, NULL);
     g_hdg.conv64 = HdgShader(compile, kHdgConv, "16");
     g_hdg.conv48 = HdgShader(compile, kHdgConv, "12");
@@ -289,14 +280,14 @@ static int HdGpuUpscale(const uint8_t* rgb, uint32_t w, uint32_t h, uint8_t* out
     ID3D11ShaderResourceView* none_srv[2] = {NULL, NULL};
     ID3D11UnorderedAccessView* none_uav = NULL;
     UINT gx = (w + 7) / 8, gy = (h + 7) / 8;
-    for (int l = 0; l < g_hdg_layers; l++) {
+    for (int l = 0; l < HDG_LAYERS; l++) {
         ID3D11ShaderResourceView* src[2] = {l == 0 ? g_hdg.img_view : (l & 1) ? g_hdg.a_view : g_hdg.b_view, g_hdg.weights_view};
         ID3D11UnorderedAccessView* dst = (l & 1) ? g_hdg.b_uav : g_hdg.a_uav;
-        HdgParams(w, h, kHdgIn(l), g_hdg.woff[l], g_hdg.boff[l], g_hdg.aoff[l], l < g_hdg_layers - 1);
+        HdgParams(w, h, kHdgIn[l], g_hdg.woff[l], g_hdg.boff[l], g_hdg.aoff[l], l < HDG_LAYERS - 1);
         ID3D11DeviceContext_CSSetUnorderedAccessViews(c, 0, 1, &none_uav, NULL);
         ID3D11DeviceContext_CSSetShaderResources(c, 0, 2, src);
         ID3D11DeviceContext_CSSetUnorderedAccessViews(c, 0, 1, &dst, NULL);
-        ID3D11DeviceContext_CSSetShader(c, l == g_hdg_layers - 1 ? g_hdg.conv48 : g_hdg.conv64, NULL, 0);
+        ID3D11DeviceContext_CSSetShader(c, l == HDG_LAYERS - 1 ? g_hdg.conv48 : g_hdg.conv64, NULL, 0);
         ID3D11DeviceContext_Dispatch(c, gx, gy, 1);
         ID3D11DeviceContext_CSSetShaderResources(c, 0, 2, none_srv);
     }

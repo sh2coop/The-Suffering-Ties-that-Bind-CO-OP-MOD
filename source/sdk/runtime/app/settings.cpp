@@ -46,16 +46,11 @@ void Load() {
         if (mode == kModes[i]) s.display_mode = DisplayMode(i);
     s.width = t["width"].value_or(s.width);
     s.height = t["height"].value_or(s.height);
-    s.render_percent = std::clamp(t["smooth_edges"].value_or(s.render_percent), 50u, 200u);  // [local change] see Settings
+    s.render_percent = t["render_percent"].value_or(s.render_percent);
     s.fps_cap = t["fps_cap"].value_or(s.fps_cap);
     s.thread_turns = t["thread_turns"].value_or(s.thread_turns);  // [local change] read, never written: a switch for a player who is told to try it
     s.vsync = t["vsync"].value_or(s.vsync);
-    // [local change, The Suffering: Ties That Bind] see Settings::aniso
-    if (uint32_t old = t["anisotropic_filtering"].value_or(0u); old) s.aniso = old;
-    s.aniso = std::min(t["texture_filtering"].value_or(s.aniso), 16u);
-    s.sharpen = std::min(t["sharpness"].value_or(s.sharpen), 100u);
-    s.clarity = std::min(t["clarity"].value_or(s.clarity), 100u);
-    s.movie_upscale = t["movie_upscale"].value_or(s.movie_upscale);
+    s.aniso = t["anisotropic_filtering"].value_or(s.aniso);
     s.custom_textures = t["custom_textures"].value_or(s.custom_textures);
     s.dump_textures = t["dump_textures"].value_or(s.dump_textures);
     s.texture_dump_format = std::min(t["texture_dump_format"].value_or(s.texture_dump_format), 1u);
@@ -75,13 +70,10 @@ toml::table Table() {
     toml::table t{{"display_mode", kModes[uint32_t(s.display_mode)]},
                   {"width", int64_t(s.width)},
                   {"height", int64_t(s.height)},
-                  {"smooth_edges", int64_t(s.render_percent)},
+                  {"render_percent", int64_t(s.render_percent)},
                   {"fps_cap", int64_t(s.fps_cap)},
                   {"vsync", s.vsync},
-                  {"texture_filtering", int64_t(s.aniso)},
-                  {"sharpness", int64_t(s.sharpen)},
-                  {"clarity", int64_t(s.clarity)},
-                  {"movie_upscale", s.movie_upscale},
+                  {"anisotropic_filtering", int64_t(s.aniso)},
                   {"custom_textures", s.custom_textures},
                   {"dump_textures", s.dump_textures},
                   {"texture_dump_format", int64_t(s.texture_dump_format)},

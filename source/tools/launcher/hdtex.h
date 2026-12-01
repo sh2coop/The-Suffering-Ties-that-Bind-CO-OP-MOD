@@ -858,31 +858,12 @@ static int Upscale(HdJob* j) {
     return ok;
 }
 
-// The networks' weights, in this program. Two since 2026-12-01 (the owner's choice that day: "A": the new network
-// "only for the menus", the levels as version 88 has them; the same day the HD movies it was also to make were dropped):
-//   0  resource 2, third_party\realesr-animevideov3-x2.bin: the cartoon-trained one, for the levels' textures
-//   1  resource 3, third_party\realesr-general-x4v3.bin: the photo-trained one, for the menus' textures (the
-//      texture files named Interface, and the HUD and menu pictures that are in no texture file)
-// HD_MENUS: bump when the making of the menus' textures changes; they alone are then made again.
-#define HD_MENUS 1
-static int g_hd_network = -1;
-static int UseNetwork(int photo) {
-    if (g_hd_network == photo) return 1;
-    HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(photo ? 3 : 2), MAKEINTRESOURCEW(10));   // RT_RCDATA
+// the network's weights: in this program (resource 2, tools\launcher\third_party\realesr-animevideov3-x2.bin)
+static int OpenUpscaler(void) {
+    HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(2), MAKEINTRESOURCEW(10));   // RT_RCDATA
     HGLOBAL g = r ? LoadResource(NULL, r) : NULL;
     const uint8_t* bin = g ? (const uint8_t*)LockResource(g) : NULL;
-    if (!bin || !HdGpuOpen(bin, SizeofResource(NULL, r))) return 0;
-    g_hd_network = photo;
-    return 1;
-}
-static int OpenUpscaler(void) { return UseNetwork(0); }
-static int MenuFile(const HdDisc* d, int file) {
-    if (file < 0) return 1;   // from no texture file: the HUD's and the menus' pictures
-    wchar_t lower[260];
-    wcsncpy(lower, d->files[file].name, 259);
-    lower[259] = 0;
-    _wcslwr(lower);
-    return wcsstr(lower, L"interface") != NULL;
+    return bin && HdGpuOpen(bin, SizeofResource(NULL, r));
 }
 
 // -> 1 the disc's textures are all made, 0 stopped or failed (said why). In the background it keeps going while the
@@ -976,41 +957,7 @@ static int MakeHdTextures(void) {
         int seen_n = 0;
         HdSeen* seen = ListSeen(seen_dir, &seen_n);
         ShownFirst(&list, seen, seen_n);
-        {   // the menus' textures are made another way now than the ones here: those are made again
-            wchar_t menus_file[MAX_PATH * 2];
-            char text[32] = {0}, want[32];
-            _snwprintf(menus_file, MAX_PATH * 2, L"%ls\\menus.txt", hd_dir);
-            _snprintf(want, sizeof want, "%d\n", HD_MENUS);
-            if (!ReadSmall(menus_file, text, sizeof text) || strcmp(text, want) != 0) {
-                int gone = 0;
-                for (int i = 0; i < list.count; i++) {
-                    if (!MenuFile(&disc, list.t[i].file)) continue;
-                    for (int set = 0; set < 2; set++) {
-                        wchar_t one[MAX_PATH * 2];
-                        uint32_t k = set ? 4 : 2;
-                        _snwprintf(one, MAX_PATH * 2, L"%ls\\%ux%u_%016llx_HD.dds", set ? g_hd_x4 : g_hd_x2, list.t[i].w * k, list.t[i].h * k, (unsigned long long)list.t[i].key);
-                        if (DeleteFileW(one)) gone++;
-                    }
-                }
-                for (int i = 0; i < seen_n; i++) {   // and the ones from no texture file
-                    int on_disc = 0;
-                    for (int k = 0; k < list.count && !on_disc; k++) on_disc = list.t[k].key == seen[i].key;
-                    if (on_disc) continue;
-                    for (int set = 0; set < 2; set++) {
-                        wchar_t one[MAX_PATH * 2];
-                        uint32_t k = set ? 4 : 2;
-                        _snwprintf(one, MAX_PATH * 2, L"%ls\\%ux%u_%016llx_HD.dds", set ? g_hd_x4 : g_hd_x2, seen[i].w * k, seen[i].h * k, (unsigned long long)seen[i].key);
-                        if (DeleteFileW(one)) gone++;
-                    }
-                }
-                DeleteFileW(marker);
-                WriteWhole(menus_file, want, strlen(want));
-                HdLog(L"the menus' textures are made again with the photo-trained network (%d files of the old making removed)", gone);
-            }
-        }
-        int todo = 0, menu_textures = 0;
-        for (int i = 0; i < list.count; i++) menu_textures += MenuFile(&disc, list.t[i].file);
-        HdLog(L"%d of the disc's textures are the menus' (photo-trained network), the rest the levels' (cartoon-trained)", menu_textures);
+        int todo = 0;
         for (int i = 0; i < list.count; i++) if (!HdExists(list.t[i].key, list.t[i].w, list.t[i].h)) todo++;
         made = list.count - todo;
         HdLog(L"%d texture files, %d textures on the disc (%d still to make), %d shown by the game", disc.count, list.count, todo, seen_n);
@@ -1040,16 +987,15 @@ static int MakeHdTextures(void) {
             HdJob* j = Prepare(t, file_data ? Decode(t, file_data) : NULL, t->kind != 3, &failed);
             if (!j) continue;
             DWORD gpu_start = GetTickCount();
-            if (!UseNetwork(MenuFile(&disc, t->file)) || !Upscale(j)) { gpu_failed = 1; FreeJob(j); break; }
+            if (!Upscale(j)) { gpu_failed = 1; FreeJob(j); break; }
             PoolPut(j);
             made++;
-            // The card rests after every texture as long as the texture took, also with no game running (on
-            // 2026-12-01 the owner's card dropped out of the PC after 14 minutes of makers at full load); beside a
-            // running game the maker is at idle priority too.
-            SetPriorityClass(GetCurrentProcess(), GameRunning() ? IDLE_PRIORITY_CLASS : BELOW_NORMAL_PRIORITY_CLASS);
-            {
+            if (GameRunning()) {   // the game has the graphics card to itself at least as long again
+                SetPriorityClass(GetCurrentProcess(), IDLE_PRIORITY_CLASS);
                 DWORD spent = GetTickCount() - gpu_start;
                 Sleep(spent < 1000 ? spent + 5 : 1000);
+            } else {
+                SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
             }
             if (GetTickCount() - last_progress > 2000) {
                 last_progress = GetTickCount();
@@ -1105,7 +1051,7 @@ static int MakeHdTextures(void) {
                 if (!j) continue;
                 j->seen = 1;
                 DWORD gpu_start = GetTickCount();
-                if (!UseNetwork(1) || !Upscale(j)) { gpu_failed = 1; FreeJob(j); break; }
+                if (!Upscale(j)) { gpu_failed = 1; FreeJob(j); break; }
                 PoolPut(j);
                 did++;
                 others++;

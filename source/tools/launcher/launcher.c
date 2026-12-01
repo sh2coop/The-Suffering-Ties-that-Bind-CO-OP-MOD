@@ -216,10 +216,7 @@ static int StartHdSoundInBackground(void) {
     return 1;
 }
 // picked at Build Recomp: the game starts with HD sound on (hd_sound = 1 in Game Files\settings.toml, a flat file)
-static void SettingLine(const char* key, const char* line);
-static void HsTurnOn(void) { SettingLine("hd_sound", "hd_sound = 1\n"); }
-// one line of Game Files\settings.toml (a flat file) set: every line but an old one of that key, then ours
-static void SettingLine(const char* key, const char* line) {
+static void HsTurnOn(void) {
     wchar_t path[MAX_PATH * 2];
     Path(path, MAX_PATH * 2, L"Game Files\\settings.toml");
     DWORD size = 0;
@@ -233,19 +230,19 @@ static void SettingLine(const char* key, const char* line) {
         else size = got;
         CloseHandle(f);
     }
-    char* out = (char*)malloc(size + 64);
+    char* out = (char*)malloc(size + 32);
     size_t n = 0;
     // every line but an old hd_sound one, then ours
     for (DWORD i = 0; i < size;) {
         DWORD e = i;
         while (e < size && old[e] != '\n') e++;
         if (e < size) e++;
-        if (strncmp(old + i, key, strlen(key)) != 0) { memcpy(out + n, old + i, e - i); n += e - i; }
+        if (strncmp(old + i, "hd_sound", 8) != 0) { memcpy(out + n, old + i, e - i); n += e - i; }
         i = e;
     }
     if (n && out[n - 1] != '\n') out[n++] = '\n';
-    memcpy(out + n, line, strlen(line));
-    n += strlen(line);
+    memcpy(out + n, "hd_sound = 1\n", 13);
+    n += 13;
     f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f != INVALID_HANDLE_VALUE) {
         DWORD put;

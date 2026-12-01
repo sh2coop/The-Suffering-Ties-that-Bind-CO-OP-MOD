@@ -16,8 +16,7 @@ param(
     [string]$Only = "",
     [switch]$Refresh,
     [int]$Width = 1280,
-    [int]$Height = 720,
-    [string]$More = ""      # more lines for the games' settings.toml: "smooth_edges = 200;coop = 1"
+    [int]$Height = 720
 )
 $proj = Split-Path -Parent $PSScriptRoot
 $rel = Join-Path $proj "out\build\release"
@@ -45,7 +44,7 @@ if (-not (Test-Path (Join-Path $hunt "shader_cache"))) { Copy-Item (Join-Path $r
 Set-Content (Join-Path $hunt "pad_script.txt") ""
 Set-Content (Join-Path $hunt "pad_script2.txt") ""
 Set-Content (Join-Path $hunt "cmd") ""
-Set-Content (Join-Path $hunt "settings.toml") (@("display_mode = 'windowed'", "width = $Width", "height = $Height", "vsync = false", "fps_cap = 60") + @($More -split ";" | Where-Object { $_ -ne "" }))
+Set-Content (Join-Path $hunt "settings.toml") @("display_mode = 'windowed'", "width = $Width", "height = $Height", "vsync = false", "fps_cap = 60")
 $logdir = Join-Path $hunt "logs"
 New-Item -ItemType Directory -Force $logdir | Out-Null
 

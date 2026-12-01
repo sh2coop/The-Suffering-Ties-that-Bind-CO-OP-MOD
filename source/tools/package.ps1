@@ -135,19 +135,10 @@ HD TEXTURES
   Build Recomp asks whether to make HD textures. They are made on your PC from your own game image,
   by an AI upscaler (Real-ESRGAN) built into the program, on the graphics card. Nothing is downloaded.
   It runs in the background while the game builds and while you play; the textures you see come first
-  and show up as they are done. It rests the graphics card after every texture: 10 to 15 minutes on
-  a fast graphics card, about 2.4 GB on the drive. The menus' art and lettering are made with the
-  upscaler's photo-trained network (after an update from an older version those are made again).
-  In the game: Options, Display and Co-op, Picture settings (left or right on the top row), HD textures:
-  Off, Automatic (2x up to 1080p, 4x above),
+  and show up as they are done. About 4 minutes on a fast graphics card, about 2.4 GB on the drive.
+  In the game: Options, Display and Co-op, HD textures: Off, Automatic (2x up to 1080p, 4x above),
   2x or 4x. Said No at first? Switch it on there, or double-click Build Recomp again.
-  The videos (the intro logos, the main menu's background, the pre-rendered scenes) have no HD
-  copies; Picture settings has Sharper movies (On by default: each movie picture is redrawn larger
-  along its edges, so lines stay sharp; Off stretches them as the console did).
-  Picture settings also has Texture filtering (16x by default: floors and walls stay sharp at an
-  angle), Sharpness (Off to 100%, 40% by default) and Clarity (Off to 100%, 50% by default: folds,
-  bumps and grain stand out) and Smooth edges (Off, 1.25x, 1.5x, 2x; 1.5x by default: the picture is
-  drawn larger than the screen and averaged down. If the game runs slowly, set it to Off).
+  The videos (the intro logos, the main menu's background, the pre-rendered scenes) stay as they are.
 
 HD SOUND
 

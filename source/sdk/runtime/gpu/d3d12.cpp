@@ -114,7 +114,7 @@ bool CaptureOn() {
 }
 
 const char* kBlitHlsl = R"(
-cbuffer B : register(b1) { float4 uvrect; float4 opts; float4 more; };
+cbuffer B : register(b1) { float4 uvrect; float4 opts; };
 Texture2D img : register(t0);
 Texture2D lut : register(t1);
 SamplerState ls : register(s0);
@@ -127,116 +127,13 @@ O vs(uint id : SV_VertexID) {
     o.uv = uvrect.xy + t * uvrect.zw;
     return o;
 }
-float4 Box(float2 uv, float2 px, int n) {
-    float4 c = 0;
-    for (int y = 0; y < n; y++)
-        for (int x = 0; x < n; x++) c += img.SampleLevel(ls, uv + px * ((float2(x, y) + 0.5) / n - 0.5), 0);
-    return c / (n * n);
-}
-// [local change, The Suffering: Ties That Bind] A movie picture made larger along its edges (after AMD's FidelityFX
-// Super Resolution 1, the EASU pass): the 12 texels around the point, the direction and the strength of the edge
-// there from their brightness, then a narrow filter stretched along that edge, so a slanted line stays a line
-// where a plain stretch gives stairs and blur. The result stays between the four nearest texels (no halos).
-float3 Px(int2 p, int2 top) { return img.Load(int3(clamp(p, int2(0, 0), top), 0)).rgb; }
-float Lum(float3 c) { return c.g + 0.5 * (c.r + c.b); }
-void EdgeSet(inout float2 dir, inout float len, float w, float lA, float lB, float lC, float lD, float lE) {
-    float dc = lD - lC, cb = lC - lB, dx = lD - lB;
-    float lx = saturate(abs(dx) / max(max(abs(dc), abs(cb)), 1e-5));
-    dir.x += dx * w;
-    len += lx * lx * w;
-    float ec = lE - lC, ca = lC - lA, dy = lE - lA;
-    float ly = saturate(abs(dy) / max(max(abs(ec), abs(ca)), 1e-5));
-    dir.y += dy * w;
-    len += ly * ly * w;
-}
-void EdgeTap(inout float3 sum, inout float weight, float2 off, float2 dir, float2 len, float lob, float clp, float3 c) {
-    float2 v = float2(off.x * dir.x + off.y * dir.y, off.x * -dir.y + off.y * dir.x) * len;
-    float d2 = min(dot(v, v), clp);
-    float wb = 0.4 * d2 - 1, wa = lob * d2 - 1;
-    wb *= wb;
-    wa *= wa;
-    float w = (1.5625 * wb - 0.5625) * wa;
-    sum += c * w;
-    weight += w;
-}
-float3 Enlarge(float2 uv) {
-    float2 size;
-    img.GetDimensions(size.x, size.y);
-    int2 top = int2(size) - 1;
-    float2 pp = uv * size - 0.5;
-    float2 fp = floor(pp);
-    pp -= fp;
-    int2 p = int2(fp);
-    //   b c
-    // e f g h
-    // i j k l
-    //   n o
-    float3 b = Px(p + int2(0, -1), top), c = Px(p + int2(1, -1), top);
-    float3 e = Px(p + int2(-1, 0), top), f = Px(p, top), g = Px(p + int2(1, 0), top), h = Px(p + int2(2, 0), top);
-    float3 i = Px(p + int2(-1, 1), top), j = Px(p + int2(0, 1), top), k = Px(p + int2(1, 1), top), l = Px(p + int2(2, 1), top);
-    float3 n = Px(p + int2(0, 2), top), o = Px(p + int2(1, 2), top);
-    float2 dir = 0;
-    float len = 0;
-    EdgeSet(dir, len, (1 - pp.x) * (1 - pp.y), Lum(b), Lum(e), Lum(f), Lum(g), Lum(j));
-    EdgeSet(dir, len, pp.x * (1 - pp.y), Lum(c), Lum(f), Lum(g), Lum(h), Lum(k));
-    EdgeSet(dir, len, (1 - pp.x) * pp.y, Lum(f), Lum(i), Lum(j), Lum(k), Lum(n));
-    EdgeSet(dir, len, pp.x * pp.y, Lum(g), Lum(j), Lum(k), Lum(l), Lum(o));
-    float d2 = dot(dir, dir);
-    dir = d2 < 1.0 / 32768.0 ? float2(1, 0) : dir * rsqrt(d2);
-    len = len * 0.5;
-    len *= len;
-    float stretch = dot(dir, dir) / max(abs(dir.x), abs(dir.y));
-    float2 len2 = float2(1 + (stretch - 1) * len, 1 - 0.5 * len);
-    float lob = 0.5 + (0.25 - 0.04 - 0.5) * len;
-    float clp = 1 / lob;
-    float3 sum = 0;
-    float weight = 0;
-    EdgeTap(sum, weight, float2(0, -1) - pp, dir, len2, lob, clp, b);
-    EdgeTap(sum, weight, float2(1, -1) - pp, dir, len2, lob, clp, c);
-    EdgeTap(sum, weight, float2(-1, 0) - pp, dir, len2, lob, clp, e);
-    EdgeTap(sum, weight, float2(0, 0) - pp, dir, len2, lob, clp, f);
-    EdgeTap(sum, weight, float2(1, 0) - pp, dir, len2, lob, clp, g);
-    EdgeTap(sum, weight, float2(2, 0) - pp, dir, len2, lob, clp, h);
-    EdgeTap(sum, weight, float2(-1, 1) - pp, dir, len2, lob, clp, i);
-    EdgeTap(sum, weight, float2(0, 1) - pp, dir, len2, lob, clp, j);
-    EdgeTap(sum, weight, float2(1, 1) - pp, dir, len2, lob, clp, k);
-    EdgeTap(sum, weight, float2(2, 1) - pp, dir, len2, lob, clp, l);
-    EdgeTap(sum, weight, float2(0, 2) - pp, dir, len2, lob, clp, n);
-    EdgeTap(sum, weight, float2(1, 2) - pp, dir, len2, lob, clp, o);
-    float3 lo = min(min(f, g), min(j, k)), hi = max(max(f, g), max(j, k));
-    return clamp(sum / weight, lo, hi);
-}
 float4 psmain(O i) : SV_Target {
+    float4 c = 0;
     int n = max((int)opts.z, 1);
     float2 px = fwidth(i.uv);
-    if (more.z > 0) return float4(Enlarge(i.uv), 1);
-    float4 c = Box(i.uv, px, n);
-    if (more.x > 0) {
-        // contrast adaptive sharpening (after AMD's FidelityFX CAS): the four neighbours of the shown pixel, the
-        // weight smaller where the neighbourhood already has strong contrast, so edges do not ring
-        float3 a = Box(i.uv + float2(0, -px.y), px, n).rgb, b = Box(i.uv + float2(-px.x, 0), px, n).rgb;
-        float3 d = Box(i.uv + float2(px.x, 0), px, n).rgb, e = Box(i.uv + float2(0, px.y), px, n).rgb;
-        float3 mn = min(c.rgb, min(min(a, b), min(d, e)));
-        float3 mx = max(c.rgb, max(max(a, b), max(d, e)));
-        float3 amp = sqrt(saturate(min(mn, 1 - mx) / max(mx, 1e-4)));
-        float3 w = amp * (-1.0 / lerp(8.0, 5.0, saturate(more.x)));
-        c.rgb = saturate((c.rgb + (a + b + d + e) * w) / (1 + 4 * w));
-    }
-    if (more.y > 0) {
-        // clarity: the brightness of the pixel against its wider surroundings (two rings, 8 and 20 shown pixels out)
-        // is pushed apart, which gives surfaces depth; dark and bright ends are left alone
-        const float3 kLuma = float3(0.299, 0.587, 0.114);
-        float l = dot(c.rgb, kLuma), around = 0;
-        [unroll] for (int k = 0; k < 12; k++) {
-            float ang = k * 0.5235988 + (k >= 6 ? 0.2617994 : 0);
-            float r = k < 6 ? 8.0 : 20.0;
-            around += dot(img.SampleLevel(ls, i.uv + px * r * float2(cos(ang), sin(ang)), 0).rgb, kLuma);
-        }
-        around /= 12;
-        float keep = saturate(l * 6) * saturate((1 - l) * 3);
-        float lift = clamp((l - around) * more.y * keep, -0.15, 0.15);
-        c.rgb = saturate(c.rgb * (l + lift) / max(l, 1e-4));
-    }
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) c += img.SampleLevel(ls, i.uv + px * ((float2(x, y) + 0.5) / n - 0.5), 0);
+    c /= n * n;
     c.rgb *= opts.w;
     if (opts.x > 0) c.rgb = float3(lut.Sample(ps, float2(c.r, 0.5)).r, lut.Sample(ps, float2(c.g, 0.5)).g, lut.Sample(ps, float2(c.b, 0.5)).b);
     return float4(c.rgb, opts.y > 0 ? c.a : 1);
@@ -486,11 +383,6 @@ struct Tex {
     uint64_t pack_key_v = 0;
     uint32_t pack_gen = 0;      // texturedumper::Generation the key was taken at, 0 after new bytes
     uint32_t pack_add = 0;      // [local change, The Suffering: Ties That Bind] texturedumper::Additions then
-    // [local change, The Suffering: Ties That Bind] a movie picture's larger copy (MovieCopy, "sharper movies")
-    ComPtr<ID3D12Resource> up;
-    D3D12_RESOURCE_STATES up_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
-    uint32_t up_w = 0, up_h = 0;
-    uint64_t up_sig = 0;  // the bytes the copy was made from
 };
 
 struct PsoKey {
@@ -531,10 +423,7 @@ struct BlitOptions {
     uint32_t taps = 1;        // n x n box filter per pixel
     float mul = 1;            // colour scale
     DXGI_FORMAT rtv = kBgra;  // the target's format
-    float sharpen = 0;        // [local change, The Suffering: Ties That Bind] 0 to 1, the finished frame's (BlitFrame)
-    float clarity = 0;        // [local change, The Suffering: Ties That Bind] the finished frame's local contrast (BlitFrame)
     bool over = false;        // premultiplied over the target, which keeps its alpha
-    bool enlarge = false;     // [local change, The Suffering: Ties That Bind] a movie picture made larger along its edges
 };
 
 // Shrink's settings past the source and the size
@@ -544,7 +433,6 @@ struct ShrinkOptions {
     ID3D12Resource* into = nullptr;
     D3D12_RESOURCE_STATES into_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
     float mul = 1;
-    bool enlarge = false;  // [local change, The Suffering: Ties That Bind] BlitOptions::enlarge
 };
 
 // a draw's four texture stages: BindStageTexturesAndTargets fills them, the constants, views and samplers read them
@@ -695,8 +583,6 @@ private:
     bool BindTargets(const State& s);
     void EnsureVertexShader(const State& s, const Assembled& a, DrawShaders& sh);
     bool BindStageTexturesAndTargets(const State& s, DrawTextures& stages);
-    ID3D12Resource* WideCopy(Target& t, int stage, DrawTextures& stages);  // [local change, The Suffering: Ties That Bind]
-    ID3D12Resource* MovieCopy(Tex& tx, const TextureDesc& d);              // [local change, The Suffering: Ties That Bind]
     ID3D12Resource* BindTexture(const State& s, int stage, DrawTextures& stages);
     ID3D12Resource* BindTargetTexture(const State& s, int stage, const TextureDesc& d, Target& t, bool box,
                                       DrawTextures& stages);
@@ -1260,7 +1146,6 @@ void D3D12Backend::ReleaseTarget(std::unordered_map<uint64_t, Target>::iterator 
     (it->second.depth ? free_dsv_ : free_rtv_).push_back(it->second.view);
     CurrentFrame().garbage.push_back(it->second.res);
     if (it->second.fb) CurrentFrame().garbage.push_back(it->second.fb);
-    if (it->second.mini) CurrentFrame().garbage.push_back(it->second.mini);  // [local change, The Suffering: Ties That Bind]
     targets_.erase(it);
 }
 
@@ -1270,7 +1155,6 @@ bool D3D12Backend::CreateTargetResource(Target& t, const Surface& s) {
     if (ext_) ext_->MakeTarget(s, t.depth, t.gw, t.gh, sc, t.fmt);
     t.w = std::max(1u, uint32_t(std::lround(t.gw * sc)));
     t.h = std::max(1u, uint32_t(std::lround(t.gh * sc)));
-    if (diag::Perf()) LOGI("perf: new %s target %ux%u at %08X, drawn %ux%u", t.depth ? "depth" : "colour", t.gw, t.gh, s.data, t.w, t.h);  // [local change]
     D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
     D3D12_RESOURCE_DESC td = Texture2DDesc(DXGI_FORMAT_UNKNOWN, t.w, t.h);
     D3D12_CLEAR_VALUE cv{};
@@ -1642,9 +1526,8 @@ void D3D12Backend::Blit(ID3D12Resource* src, DXGI_FORMAT fmt, const float uvrect
     dev_->CreateShaderResourceView(lut_.Get(), &sv, Cpu(srv_heap_.Get(), slot + 1, srv_inc_));
     uint32_t si = EnsureBlitSamplers();
     Alloc cb = Upload(256, 256);
-    float c[12] = {uvrect[0], uvrect[1], uvrect[2], uvrect[3],
-                   o.gamma ? 1.0f : 0.0f, o.alpha ? 1.0f : 0.0f, float(o.taps), o.mul,
-                   o.sharpen, o.clarity, o.enlarge ? 1.0f : 0.0f, 0};
+    float c[8] = {uvrect[0], uvrect[1], uvrect[2], uvrect[3],
+                  o.gamma ? 1.0f : 0.0f, o.alpha ? 1.0f : 0.0f, float(o.taps), o.mul};
     std::memcpy(cb.cpu, c, sizeof(c));
     DrawFullScreen(EnsureBlitPipeline(o.rtv, o.over), cb.gpu, slot, si);
 }
@@ -1976,38 +1859,6 @@ TexKind TextureKind(const TextureDesc& d) {
 
 constexpr float kUpscaledMin = 1.01f;  // host texels per console texel past rounding: the target is upscaled
 
-// [local change, The Suffering: Ties That Bind] A pass that shrinks an upscaled target (this title: its glow, the
-// 640 x 480 frame into a 256 x 256 picture, once a view) takes each of its taps as a box over 3 console texels, and
-// with one filtered sample for every two host texels that is (1.5 x scale) squared samples a pixel: 81 at 6 times
-// the console's size, 144 at 7.5, 196 at 9, for each pixel of a target that is itself drawn larger. That one pass
-// was most of the frame's cost on the graphics card and grew with the fourth power of the render scale (a 1.25
-// times larger frame ran at 121 instead of 360 frames a second, a 1.5 times larger one at 60). Now the pass reads a
-// copy of the target at twice the console's size, each of its texels the average of the host texels it covers:
-// 9 samples a pixel whatever the scale, the same box. S2_GPU_OLD_WIDE=1 reads the target itself as before.
-constexpr uint32_t kWideCopyScale = 2;     // the copy's texels per console texel
-constexpr float kWideCopyAbove = 2.5f;     // host texels per console texel from which the copy is used
-
-ID3D12Resource* D3D12Backend::WideCopy(Target& t, int stage, DrawTextures& stages) {
-    static const bool old = std::getenv("S2_GPU_OLD_WIDE") != nullptr;
-    uint32_t sw = t.gw * kWideCopyScale, sh = t.gh * kWideCopyScale;
-    if (old || t.fmt != kBgra || t.range != 1 || float(t.w) < kWideCopyAbove * float(t.gw) || !sw || !sh) return nullptr;
-    if (t.mini && (t.mini_w != sw || t.mini_h != sh)) {
-        CurrentFrame().garbage.push_back(t.mini);
-        t.mini = nullptr;
-    }
-    float ratio = std::max(float(t.w) / float(sw), float(t.h) / float(sh));
-    ShrinkOptions o{.taps = uint32_t(std::clamp(std::ceil(ratio - 0.01f), 1.0f, 8.0f)), .into = t.mini.Get(), .into_state = t.mini_state};
-    ComPtr<ID3D12Resource> down = Shrink(t.res.Get(), t.state, t.fmt, sw, sh, o);
-    if (!down) return nullptr;
-    t.mini = down;
-    t.mini_w = sw, t.mini_h = sh;
-    t.mini_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
-    Transition(t.mini.Get(), t.mini_state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    stages.wide[stage] *= float(sw) / float(t.w);
-    stages.sv[stage].Format = kBgra;
-    return t.mini.Get();
-}
-
 ID3D12Resource* D3D12Backend::BindTargetTexture(const State& s, int stage, const TextureDesc& d, Target& t, bool box,
                                                 DrawTextures& stages) {
     TexInfo& info = stages.info[stage];
@@ -2025,26 +1876,14 @@ ID3D12Resource* D3D12Backend::BindTargetTexture(const State& s, int stage, const
     // a pass shrinking it averages each tap over a console texel, else upscaled taps skip texels and ghost
     Target* rt = FindTarget(s.rt, false);
     float k = float(t.w) / (t.gw * stages.k[stage]);
-    bool wide = false;
     if (!t.depth && box && k > kUpscaledMin && rt && rt != &t && (t.gw > rt->gw || t.gh > rt->gh)) {
         stages.wide[stage] = k;
         info.flags |= kTexWide;
-        wide = true;
-        if (diag::Perf()) {  // [local change, The Suffering: Ties That Bind] each kind of such a pass, once
-            static std::unordered_set<uint64_t> seen;
-            uint64_t key = uint64_t(t.gw) << 48 | uint64_t(t.gh) << 32 | uint64_t(rt->gw) << 16 | rt->gh;
-            if (seen.size() < 32 && seen.insert(key ^ uint64_t(stage) << 60).second)
-                LOGI("perf: wide pass: stage %d reads %ux%u (drawn %ux%u) into %ux%u (drawn %ux%u), %.2f host texels a console texel", stage,
-                     t.gw, t.gh, t.w, t.h, rt->gw, rt->gh, rt->w, rt->h, k);
-        }
     }
     if (ext_) ext_->Sampled(d, &t, 0, info);
     sv.Format = t.depth ? kDepthRead : t.fmt;
     // the console reads the pixels it is about to overwrite: give the draw a copy
     if (feedback) return Feedback(t);
-    if (wide) {
-        if (ID3D12Resource* small_copy = WideCopy(t, stage, stages)) return small_copy;
-    }
     Transition(t.res.Get(), t.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     if (t.depth) info.shadow = ShadowDepthKind(d.format);
     info.kind = kTex2D;
@@ -2060,7 +1899,6 @@ bool SameTexture(const Tex& tx, const TextureDesc& d) {
 bool D3D12Backend::CreateTexture(Tex& tx, const TextureDesc& d, const FormatInfo& fi, uint64_t key) {
     g_perf.newtex++;
     if (tx.res) CurrentFrame().garbage.push_back(tx.res);
-    if (tx.up) CurrentFrame().garbage.push_back(tx.up);  // [local change, The Suffering: Ties That Bind]
     tx = Tex{};
     tx.d = d;
     tx.fmt = HostFormat(fi.host);
@@ -2177,58 +2015,6 @@ void ReadStagePalette(const State& s, int stage, const TextureDesc& d, StagePale
     palette.hash = Hash(palette.colours, sizeof(palette.colours));
 }
 
-// [local change, The Suffering: Ties That Bind] Sharper movies. The game's movies (the logos, the main menu's
-// background, the pre-rendered scenes) are 640 x 480 pictures or smaller, decoded into a YUY2 / UYVY texture and
-// drawn as one stretched quad: at 1600 rows every movie texel was a soft 3 x 3 blot while the game around it is
-// drawn sharp. Each new picture is made larger once on the graphics card along its edges (kBlitHlsl Enlarge) into
-// a copy of 2 to 4 times the size, as many times as the window's rows ask for, and the quad reads that copy with
-// the same coordinates (a linear texture's are in the console's texels, DrawConstants texsize). The finished
-// frame's sharpening then works on it like on the rest. Setting movie_upscale (Options, Picture settings,
-// "Sharper movies"); S2_MOVIE_UPSCALE=0/1 for tests.
-ID3D12Resource* D3D12Backend::MovieCopy(Tex& tx, const TextureDesc& d) {
-    static const char* test = std::getenv("S2_MOVIE_UPSCALE");
-    bool on = test ? std::atoi(test) != 0 : app::Get().movie_upscale;
-    bool video = d.format == 0x24 || d.format == 0x25;
-    // tests: S2_MOVIE_DUMP=<folder> writes every 30th new movie picture there as the decoder left it (the texture's
-    // bytes: <count>_<width>x<height>_<pitch>_<format>.yuv)
-    static const char* dump = std::getenv("S2_MOVIE_DUMP");
-    if (video && dump) {
-        static uint64_t last = 0, count = 0;
-        if (tx.sig != last) {
-            last = tx.sig;
-            if (count++ % 30 == 0) {
-                char name[600];
-                std::snprintf(name, sizeof name, "%s/%05llu_%ux%u_%u_%02X.yuv", dump, static_cast<unsigned long long>(count - 1), d.width, d.height, d.pitch, d.format);
-                if (FILE* f = std::fopen(name, "wb")) {
-                    std::fwrite(kernel::HostPtr(d.data), 1, size_t(d.pitch) * d.height, f);
-                    std::fclose(f);
-                }
-            }
-        }
-    }
-    if (!video || !on || !tx.res || !d.width || !d.height || d.depth > 1 || d.cube) return nullptr;
-    uint32_t k = std::clamp((bb_h_ + d.height - 1) / d.height, 2u, 4u);
-    uint32_t w = d.width * k, h = d.height * k;
-    if (tx.up && (tx.up_w != w || tx.up_h != h)) {
-        CurrentFrame().garbage.push_back(tx.up);
-        tx.up = nullptr;
-    }
-    if (!tx.up || tx.up_sig != tx.sig) {
-        D3D12_RESOURCE_STATES st = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-        ShrinkOptions o{.into = tx.up.Get(), .into_state = tx.up_state, .enlarge = true};
-        bool first = !tx.up;
-        ComPtr<ID3D12Resource> made = Shrink(tx.res.Get(), st, tx.fmt, w, h, o);
-        if (!made) return nullptr;
-        if (first) LOGI("movies: a %ux%u picture is made %u times larger (%ux%u)", d.width, d.height, k, w, h);
-        tx.up = made;
-        tx.up_w = w, tx.up_h = h;
-        tx.up_sig = tx.sig;
-        tx.up_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
-        Transition(tx.up.Get(), tx.up_state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    }
-    return tx.up.Get();
-}
-
 // a texture in guest memory: made again when its layout changed, uploaded again when its bytes did
 ID3D12Resource* D3D12Backend::BindGuestTexture(const State& s, int stage, const TextureDesc& d, const FormatInfo& fi,
                                                DrawTextures& stages) {
@@ -2289,9 +2075,6 @@ ID3D12Resource* D3D12Backend::BindGuestTexture(const State& s, int stage, const 
     FillTextureView(drawn, d, stages.sv[stage]);
     if (fi.depth) info.shadow = ShadowDepthKind(d.format);
     if (ext_) ext_->Sampled(d, nullptr, tx.flags, info);
-    if (&drawn == &tx) {
-        if (ID3D12Resource* larger = MovieCopy(tx, d)) return larger;
-    }
     return drawn.res.Get();
 }
 
@@ -2474,9 +2257,6 @@ D3D12_SAMPLER_DESC StageSampler(const State& s, int i, const DrawTextures& stage
     sd.AddressV = addr(t[kTssAddressV]);
     sd.AddressW = Address(t[kTssAddressW]);
     sd.MipLODBias = Bits(t[kTssMipLodBias]);
-    // [local change, The Suffering: Ties That Bind] tests: S2_LOD_BIAS is added to every mipmapped stage's bias
-    static const float test_bias = std::getenv("S2_LOD_BIAS") ? float(std::atof(std::getenv("S2_LOD_BIAS"))) : 0.0f;
-    if (mip) sd.MipLODBias += test_bias;
     sd.MinLOD = float(t[kTssMaxMipLevel]);
     sd.MaxLOD = mip ? D3D12_FLOAT32_MAX : sd.MinLOD;
     Color(t[kTssBorderColor], sd.BorderColor);
@@ -3767,14 +3547,7 @@ void D3D12Backend::BlitFrame(Target& t, D3D12_CPU_DESCRIPTOR_HANDLE rh) {
     cl_->RSSetScissorRects(1, &scissor);
     binds_ = {};
     Transition(t.res.Get(), t.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    // [local change, The Suffering: Ties That Bind] The frame is drawn larger than it is shown (6 times 480 rows for
-    // a 1600 row screen): each shown pixel is the average of the drawn ones it covers (a single filtered sample
-    // skipped rows and shimmered), then sharpened by the player's setting.
-    uint32_t taps = uint32_t(std::clamp(std::ceil(std::max(float(t.w) / vw, float(t.h) / vh) - 0.01f), 1.0f, 4.0f));
-    float sharpen = float(std::min<uint32_t>(app::Get().sharpen, 100)) / 100.0f;
-    // clarity: the setting's 100 is the shader's 1.6 (50, the default, is 0.8)
-    float clarity = float(std::min<uint32_t>(app::Get().clarity, 100)) * 0.016f;
-    Blit(t.res.Get(), t.fmt, uv, {.gamma = gamma_, .taps = taps, .mul = std::clamp(g_fade.load(), 0.0f, 1.0f), .sharpen = sharpen, .clarity = clarity});
+    Blit(t.res.Get(), t.fmt, uv, {.gamma = gamma_, .mul = std::clamp(g_fade.load(), 0.0f, 1.0f)});
     // split screen: each half's full-screen passes leave the same edge where the halves meet as at the frame's edge
     // (a row not drawn, blurs that sample past their half, left over from the frame before): two rows each side of
     // the middle are covered by a dark bar, as a split screen divides its views
@@ -4033,7 +3806,6 @@ void D3D12Backend::ReleaseOldTextures() {
     for (auto it = textures_.begin(); it != textures_.end();) {
         if (it->second.frame + kIdleFrames < presents_) {
             CurrentFrame().garbage.push_back(it->second.res);
-            if (it->second.up) CurrentFrame().garbage.push_back(it->second.up);  // [local change, The Suffering: Ties That Bind]
             it = textures_.erase(it);
         } else {
             ++it;
@@ -4544,7 +4316,7 @@ ComPtr<ID3D12Resource> D3D12Backend::Shrink(ID3D12Resource* src, D3D12_RESOURCE_
     Transition(src, st, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     SetBlitTarget(rh, w, h);
     float uv[4] = {0, 0, 1, 1};
-    Blit(src, fmt, uv, {.alpha = true, .taps = o.taps, .mul = o.mul, .enlarge = o.enlarge});
+    Blit(src, fmt, uv, {.alpha = true, .taps = o.taps, .mul = o.mul});
     Transition(down.Get(), down_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
     return down;
 }
