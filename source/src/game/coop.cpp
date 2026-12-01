@@ -6885,7 +6885,7 @@ int g_skin_depth = -1;          // the depth of the open draw of a player's body
 uint32_t g_skin_place = 0;      // ... and how many of its own textured draws went out: the place being drawn
 int g_skin_char = 0;            // ... and which character it wears (1 Blackmore, 2 Chief)
 
-// Player 2's outfit (decided 2026-11-24: blue trousers and a black tank top; straps, boots, skin and blood as they
+// Player 2's outfit (decided 2026-12-01: olive trousers and a dirty grey tank top, blue and black before; straps, boots, skin and blood as they
 // are). His model is drawn with the same textures as Player 1's. Two of them are the clothes: the trousers
 // (256 x 256, all of it the orange cloth) and the one with the tank top in its lower part (from row 172; above it
 // boots and straps). The runtime draws a texture pack's "player2" images in their place for the draws marked as his
@@ -6917,6 +6917,8 @@ void Outfit(const gpu::State& s) {
     std::snprintf(name, sizeof name, "256x256_%016llx_coop2.dds", (unsigned long long)key);
     std::filesystem::remove(dir / name, gone);
     std::snprintf(name, sizeof name, "256x256_%016llx_coop3.dds", (unsigned long long)key);
+    const fs::path blue = dir / name;  // (the blue and black outfit of versions 31 to 83: taken away once the new one is written)
+    std::snprintf(name, sizeof name, "256x256_%016llx_coop4.dds", (unsigned long long)key);
     std::error_code ec;
     if (fs::exists(dir / name, ec)) return;
     // DXT1 blocks: two 565 colours and 16 two-bit picks
@@ -6947,19 +6949,23 @@ void Outfit(const gpu::State& s) {
                 const uint32_t* col = rgb[(picks >> (2 * t)) & 3];
                 float r = float(col[0]), g = float(col[1]), bl = float(col[2]);
                 if (key == kTrousers) {
-                    // orange cloth to blue denim: its brightness is its red; what is dark (the stripe, the seams) stays dark
+                    // orange cloth to olive: its brightness is its red; what is dark (the stripe, the seams) stays dark
                     float v = r;
-                    r = v * 0.20f, g = v * 0.40f, bl = std::min(255.0f, v * 0.86f);
+                    r = v * 0.44f, g = v * 0.46f, bl = v * 0.25f;
                 } else {
-                    // The light cloth to black, wherever it is in the texture (the top fills rows 94 to 255 and
-                    // has a patch higher up; the first version only did rows 172 on and left his chest and
-                    // shoulders white). Cloth: not dark, and grey or beige. The boots and straps are dark already;
-                    // blood (much more red than green) is left as it is.
-                    float low = std::min({r, g, bl}), high = std::max({r, g, bl});
-                    bool cloth = low > 55.0f && high - low < 80.0f, blood = r > g * 1.45f && r > 60.0f;
-// (from row 96 down everything is the top: its shaded and dirty parts are darker than "cloth" and
-                    // stayed as khaki blotches in the second version)
-                    if ((cloth || y >= 96) && !blood) r *= 0.17f, g *= 0.17f, bl *= 0.19f;
+                    // The top to a dirty grey (the owner's choice of 2026-12-01; blue and black before): its
+                    // brightness at 0.60, 0.58, 0.53, so its stains and shading stay. Where
+                    // the top is: from row 110 down all of it; rows 93 to 109 hold its wavy upper edge beside
+                    // the boots, so only what is not dark there; above that only its patch at x 108 to 156. The
+                    // black of the earlier outfit took rows 96 on whole, which turned the boots' lower parts
+                    // black too: unseen in black, seen in any colour. Blood (much more red than green) stays.
+                    float high = std::max({r, g, bl});
+                    bool blood = r > g * 1.45f && r > 60.0f;
+                    bool top = y >= 110 || (y >= 93 && high > 50.0f) || (y >= 72 && x >= 108 && x <= 156 && high > 50.0f);
+                    if (top && !blood) {
+                        float l = 0.30f * r + 0.59f * g + 0.11f * bl;
+                        r = l * 0.60f, g = l * 0.58f, bl = l * 0.53f;
+                    }
                 }
                 uint8_t* out = &file[128 + (size_t(y) * 256 + x) * 4];
                 out[0] = uint8_t(bl), out[1] = uint8_t(g), out[2] = uint8_t(r), out[3] = 255;
@@ -6967,7 +6973,11 @@ void Outfit(const gpu::State& s) {
         }
     fs::create_directories(dir, ec);
     std::ofstream(dir / name, std::ios::binary).write(reinterpret_cast<const char*>(file.data()), std::streamsize(file.size()));
-    LOGR("coop: Player 2's outfit: %s made from the game's own texture, in %s", key == kTrousers ? "blue trousers" : "black tank top",
+    // (The first game after this change logs "texture pack: ..._coop3.dds did not load" once for each image: the
+    // draw that follows asks for the old image before the pack lists its folder again, about half a second later.
+    // He is drawn in the game's own colours for that half second. Harmless, and only once.)
+    std::filesystem::remove(blue, gone);
+    LOGR("coop: Player 2's outfit: %s made from the game's own texture, in %s", key == kTrousers ? "olive trousers" : "dirty grey tank top",
          dir.string().c_str());
 }
 uint32_t DrawVariant(X86Context& ctx, const gpu::State& s) {

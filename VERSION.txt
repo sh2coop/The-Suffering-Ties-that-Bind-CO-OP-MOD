@@ -1,1 +1,1 @@
-83 2026-12-01 Truck ride: if the truck ever drives off without Player 1, Player 2 gets his own half of the screen back within a second instead of losing his picture and controls. Found in 117 test games of the mounted guns; everything else held.
+84 2026-12-01 New look for Player 2: olive trousers and a dirty grey tank top instead of the blue and black. The boots and straps keep their own colours.
