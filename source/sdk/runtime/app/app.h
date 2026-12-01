@@ -37,6 +37,9 @@ struct Settings {
     // [local change, The Suffering: Ties That Bind] local contrast of the finished frame, 0 to 100 (d3d12.cpp
     // BlitFrame; 50 is the "medium" the owner chose on 2026-12-01)
     uint32_t clarity = 50;
+    // [local change, The Suffering: Ties That Bind] movie pictures are made larger along their edges before they are
+    // drawn (d3d12.cpp MovieCopy); settings key movie_upscale
+    bool movie_upscale = true;
     bool custom_textures = true;     // images in textures\replacement\ beside the exe replace the game's
     bool dump_textures = false;      // each texture once into textures\dumps\ beside the exe
     uint32_t texture_dump_format = 0;  // 0 PNG, 1 DDS

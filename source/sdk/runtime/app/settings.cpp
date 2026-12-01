@@ -55,6 +55,7 @@ void Load() {
     s.aniso = std::min(t["texture_filtering"].value_or(s.aniso), 16u);
     s.sharpen = std::min(t["sharpness"].value_or(s.sharpen), 100u);
     s.clarity = std::min(t["clarity"].value_or(s.clarity), 100u);
+    s.movie_upscale = t["movie_upscale"].value_or(s.movie_upscale);
     s.custom_textures = t["custom_textures"].value_or(s.custom_textures);
     s.dump_textures = t["dump_textures"].value_or(s.dump_textures);
     s.texture_dump_format = std::min(t["texture_dump_format"].value_or(s.texture_dump_format), 1u);
@@ -80,6 +81,7 @@ toml::table Table() {
                   {"texture_filtering", int64_t(s.aniso)},
                   {"sharpness", int64_t(s.sharpen)},
                   {"clarity", int64_t(s.clarity)},
+                  {"movie_upscale", s.movie_upscale},
                   {"custom_textures", s.custom_textures},
                   {"dump_textures", s.dump_textures},
                   {"texture_dump_format", int64_t(s.texture_dump_format)},

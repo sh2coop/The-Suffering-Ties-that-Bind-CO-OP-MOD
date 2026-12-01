@@ -1,3 +1,8 @@
+realesr-general-x4v3.bin (since 2026-12-01, in place of the model above, for the HD textures and the HD movies): the
+weights of Real-ESRGAN's compact general model, realesr-general-x4v3.pth of the same release v0.2.5.0, its tensors
+written out in the layout of the ncnn file above (per convolution a tag, 16-bit float weights, 32-bit float bias,
+then the PReLU slopes).
+
 realesr-animevideov3-x2.bin: the weights of Real-ESRGAN's compact video model, as published in the ncnn form in
 the Real-ESRGAN release v0.2.5.0 (realesrgan-ncnn-vulkan-20220424-windows.zip, models\realesr-animevideov3-x2.bin).
 Real-ESRGAN: https://github.com/xinntao/Real-ESRGAN (Xintao Wang and others). It is built into "The Suffering 2.exe"

@@ -91,7 +91,7 @@ constexpr uint32_t kHidden = 2, kIdle = 4, kHighlighted = 5;
 // The rows. The page shows one section at a time (the first row chooses it: Display, or Co-op), so that it is
 // never crowded: a section has at most five rows under its heading, 20 apart. Player 2's own page (he opened it
 // from his pause menu) has his three rows and nothing else.
-enum Row { kSection, kResolution, kWindow, kShape, kRate, kVsync, kHd, kAniso, kSharpen, kClarity, kSuper, kCoop, kChar1, kChar2, kLook1, kLook, kSpeed, kHdSound, kRows };
+enum Row { kSection, kResolution, kWindow, kShape, kRate, kVsync, kHd, kAniso, kSharpen, kClarity, kSuper, kMovies, kCoop, kChar1, kChar2, kLook1, kLook, kSpeed, kHdSound, kRows };
 // Picture: HD textures, texture filtering and sharpness (2026-12-01)
 enum Section { kSecDisplay, kSecPicture, kSecCoop, kSecSound, kSections };
 int g_section = kSecDisplay;
@@ -332,6 +332,7 @@ std::string Value(int row) {
             std::snprintf(out, sizeof out, "%u%%", s.clarity);
             return out;
         case kSuper: return kSuperNames[IndexOf(kSupers, s.render_percent)];
+        case kMovies: return s.movie_upscale ? "On" : "Off";
         case kCoop: return kCoopNames[CoopChoice()];
         case kSection: return kSectionNames[std::clamp(g_section, 0, kSections - 1)];
         case kHdSound: {
@@ -354,7 +355,7 @@ std::string Value(int row) {
     return "";
 }
 
-constexpr const char* kLabels[kRows] = {"Settings", "Resolution", "Window mode", "Picture shape", "Frame rate", "VSync", "HD textures", "Texture filtering", "Sharpness", "Clarity", "Smooth edges", "Co-op", "Player 1 character", "Player 2 character", "Player 1 look", "Player 2 look", "Player 2 look speed", "HD sound"};
+constexpr const char* kLabels[kRows] = {"Settings", "Resolution", "Window mode", "Picture shape", "Frame rate", "VSync", "HD textures", "Texture filtering", "Sharpness", "Clarity", "Smooth edges", "Sharper movies", "Co-op", "Player 1 character", "Player 2 character", "Player 1 look", "Player 2 look", "Player 2 look speed", "HD sound"};
 
 // What is on the page now: Player 2's own page, his three rows; otherwise the section's rows under the row that
 // chooses the section.
@@ -364,7 +365,7 @@ bool Visible(int row) {
     switch (row) {
         case kSection: return true;
         case kResolution: case kWindow: case kShape: case kRate: case kVsync: return g_section == kSecDisplay;
-        case kHd: case kAniso: case kSharpen: case kClarity: case kSuper: return g_section == kSecPicture;
+        case kHd: case kAniso: case kSharpen: case kClarity: case kSuper: case kMovies: return g_section == kSecPicture;
         case kCoop: case kChar1: case kChar2: case kLook1: case kLook: case kSpeed: return g_section == kSecCoop;
         case kHdSound: return g_section == kSecSound;
     }
@@ -392,11 +393,13 @@ std::string Help() {
             switch (g_section) {
                 case kSecSound: return "Sound: HD sound. Left or right goes to the other settings.";
                 case kSecCoop: return "Co-op: two players on this PC. Left or right goes to the other settings.";
-                case kSecPicture: return "Picture: HD textures, filtering, sharpness, clarity and smooth edges. Left or right goes to the other settings.";
+                case kSecPicture: return "Picture: HD textures, filtering, sharpness, clarity, smooth edges and movies. Left or right goes to the other settings.";
             }
             return "Display: resolution, window, picture shape and frame rate. Left or right goes to the other settings.";
         case kAniso:
             return "Keeps floors and walls sharp when seen at an angle. 16x is the sharpest; the game's own is how the console drew them.";
+        case kMovies:
+            return "Redraws the movies and the main menu's background larger along their edges, so lines stay sharp. Off stretches them as the console did.";
         case kSuper:
             return "Draws the picture larger than the screen and averages it down: edges are smoother and shimmer less. Costs frame rate; 2x needs a fast graphics card.";
         case kClarity:
@@ -481,6 +484,7 @@ void Step(int row, int dir) {
         }
         case kAniso: s.aniso = kAnisos[wrap(IndexOf(kAnisos, s.aniso), int(std::size(kAnisos)))]; break;
         case kSuper: s.render_percent = kSupers[wrap(IndexOf(kSupers, s.render_percent), int(std::size(kSupers)))]; break;
+        case kMovies: s.movie_upscale = !s.movie_upscale; break;
         case kClarity: s.clarity = kClarities[wrap(IndexOf(kClarities, s.clarity), int(std::size(kClarities)))]; break;
         case kSharpen: s.sharpen = kSharpens[wrap(IndexOf(kSharpens, s.sharpen), int(std::size(kSharpens)))]; break;
         case kCoop: SetCoop(CoopChoice() == kOff ? kSplit : kOff); break;

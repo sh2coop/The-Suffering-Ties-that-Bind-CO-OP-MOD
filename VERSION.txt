@@ -1,1 +1,1 @@
-88 2026-12-01 The Options pages opened from the pause menu have black beside them on a wide screen, not grey panels
+89 2026-12-01 Sharper movies (Options, Picture settings): the logos, the menus' background and the pre-rendered scenes are redrawn larger along their edges. The menus' art and lettering of the HD textures are made with the upscaler's photo-trained network (made again once after this update). The HD texture maker rests the graphics card after every texture
