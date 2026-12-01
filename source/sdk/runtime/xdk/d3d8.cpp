@@ -1671,6 +1671,52 @@ void LetterPlanNow() {
 }
 void LetterBeginNow() { g_letters.clear(); }
 
+// [local change, The Suffering: Ties That Bind] A menu page that covers the whole screen (the Options pages) lays
+// its background out as six tiles over the 640 x 480 layout, the first from the top left corner, 213 x 240. In a
+// picture of another shape the layout is squeezed about the middle, and beside it was whatever the frame held: from
+// the main menu nothing (black), from the pause menu the renderer's work picture of the level, which it still copies
+// to the screen each frame and adds its glow to (flat grey with bands, since nothing has drawn the level into it).
+// On the console the page covers all of it. So when that first tile comes, in a frame with no world in it, the
+// frame outside the squeezed layout is cleared to black: once a frame. S2_NO_PAGE_BARS=1 leaves it (tests).
+bool g_page_bars_done = false;  // this frame's are cleared
+void PageBars(const uint8_t* vertices, uint32_t stride, uint32_t count, uint32_t rt) {
+    const gpu::Flat2D& flat = gpu::g_flat2d;
+    if (g_page_bars_done || !flat.on || (flat.sx > 0.999f && flat.sy > 0.999f)) return;
+    // (the frame that is shown: the back buffer, or with two views the buffer the views are put together in)
+    bool shown = rt == g_buffers[1] || (g_split && rt == PostBuffer());
+    if (!shown || g_world_draws || !vertices || stride < 8 || count != 4 || !g_backend) return;
+    static const bool off = std::getenv("S2_NO_PAGE_BARS") != nullptr;
+    if (off) return;
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (uint32_t i = 0; i < count; i++) {
+        float xy[2];
+        std::memcpy(xy, vertices + size_t(i) * stride, 8);
+        x0 = std::min(x0, xy[0]), x1 = std::max(x1, xy[0]);
+        y0 = std::min(y0, xy[1]), y1 = std::max(y1, xy[1]);
+    }
+    // the first of three across and two down, from the corner
+    bool tile = std::fabs(x0) <= 0.5f && std::fabs(y0) <= 0.5f && std::fabs(x1 - 213.0f) <= 1.5f && std::fabs(y1 - 240.0f) <= 1.5f;
+    if (!tile) return;
+    g_page_bars_done = true;
+    uint32_t w = 640, h = 480;
+    gpu::SurfaceSize(g_state.rt, w, h);
+    int32_t left = int32_t(std::floor(float(w) * 0.5f * (1 - flat.sx))), top = int32_t(std::floor(float(h) * 0.5f * (1 - flat.sy)));
+    int32_t rects[4][4];
+    uint32_t n = 0;
+    auto add = [&](int32_t a, int32_t b, int32_t c, int32_t d) {
+        if (c > a && d > b) rects[n][0] = a, rects[n][1] = b, rects[n][2] = c, rects[n][3] = d, n++;
+    };
+    add(0, 0, left, int32_t(h));
+    add(int32_t(w) - left, 0, int32_t(w), int32_t(h));
+    add(0, 0, int32_t(w), top);
+    add(0, int32_t(h) - top, int32_t(w), int32_t(h));
+    if (!n) return;
+    gpu::State s = g_state;
+    s.scissor_count = 0;
+    g_backend->Clear(s, n, reinterpret_cast<const uint8_t*>(rects), gpu::kClearTarget, 0xFF000000, 1.0f, 0);
+    LOG_FIRST(1, "2d: a whole-screen page in a frame of another shape: the frame beside it is cleared (%d columns each side, %d rows)", left, top);
+}
+
 // vertices: the draw's vertices where they are at hand (x and y lead each), else null
 void ClassifyDraw(const uint8_t* vertices, uint32_t stride, uint32_t count) {
     g_flat_draw = false;
@@ -1688,6 +1734,7 @@ void ClassifyDraw(const uint8_t* vertices, uint32_t stride, uint32_t count) {
     if (!gpu::g_flat2d.on && !gpu::g_flat2d.half) return;
     g_flat_middle = -1;
     uint32_t rt = Dev(kDevRenderTarget);
+    PageBars(vertices, stride, count, rt);  // [local change, The Suffering: Ties That Bind]
     bool layer_now = gpu::g_flat2d.layer_now && !gpu::g_flat2d.half;  // [local change, The Suffering: Ties That Bind]
     if (!g_split && !layer_now) {
         g_flat_draw = rt == g_buffers[1] && !g_world_draws && !g_world_before;
@@ -1728,6 +1775,7 @@ const uint8_t* StreamVertices(uint32_t start, uint32_t& stride) {
 void FramePresented() {
     g_world_before = g_world_draws > 0;
     g_world_draws = 0;
+    g_page_bars_done = false;  // [local change, The Suffering: Ties That Bind]
     g_frames_shown++;
     if (gpu::g_trace_2d.load() > 0) gpu::g_trace_2d--;
     // [local change, The Suffering: Ties That Bind] How the frames came, into the session log every ten seconds: a
