@@ -1,0 +1,12 @@
+# the passenger pauses, opens his Co-op page, turns his look round, back, resumes, looks
+30 START 0.2
+32 DOWN
+33 DOWN
+34 DOWN
+35.5 A 0.2
+38.5 RIGHT
+41 B 0.2
+43 B 0.2
+45 START 0.2
+47 RSR 2
+50 RSL 3

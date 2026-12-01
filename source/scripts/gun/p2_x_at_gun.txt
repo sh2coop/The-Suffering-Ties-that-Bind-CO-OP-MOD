@@ -1,0 +1,8 @@
+# Player 2, put at a gun, tries it
+46 X 0.3
+48 X 0.3
+50 X 0.8
+52 RT 1
+54 X 0.3
+56 LS 1
+58 X 0.3

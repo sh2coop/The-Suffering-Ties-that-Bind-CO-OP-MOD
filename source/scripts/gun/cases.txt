@@ -1,0 +1,64 @@
+# tests of the mounted guns (tools/matrix.ps1): every fixed gun, then what the players can do at one, then the truck ride of 04a
+a01_01b_gun0 | 01_Harbor\01b_Harbor_Return | 70 | scripts\gun\p1_hold.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0 | 
+a02_01b_gun1 | 01_Harbor\01b_Harbor_Return | 70 | scripts\gun\p1_hold.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1 | 
+a03_02c_gun0 | 02_Streets_North\02c_Tunnels_to_Harbor | 70 | scripts\gun\p1_hold.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0 | 
+a04_03c_gun0 | 03_Streets_South\03c_Streets | 70 | scripts\gun\p1_hold.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0 | 
+a05_03c_gun1 | 03_Streets_South\03c_Streets | 70 | scripts\gun\p1_hold.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1 | 
+a06_03c_gun2 | 03_Streets_South\03c_Streets | 70 | scripts\gun\p1_hold.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,2 | 
+a07_03c_gun3 | 03_Streets_South\03c_Streets | 70 | scripts\gun\p1_hold.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,3 | 
+a08_07b_gun0 | 07_Prison_Industry\07b_Industry | 70 | scripts\gun\p1_hold.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0 | 
+a09_09A_gun0 | 09_Slums_Grouphome\09A_Slums_Grouphome | 70 | scripts\gun\p1_hold.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0 | 
+x01_03c_onoff | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_onoff.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1 | 
+x02_03c_buttons | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_buttons.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1 | 
+x03_03c_transform | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_transform.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1;S2_TEST_METER=1900,1 | 
+x04_03c_creature | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_creature.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1;S2_TEST_METER=1200,1 | 
+x05_03c_fp | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_fp.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1 | 
+x06_03c_p1pause | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_pause.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1 | 
+x07_03c_p2pause | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_hold.txt | scripts\gun\p2_pause.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1 | 
+x08_03c_p1killed | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_hold.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1;S2_COOP_KILL=2200 | 
+x09_03c_p2down | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_hold.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1;S2_COOP_HURT2=2200,0 | 
+x10_03c_p2down_first | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_hold.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1;S2_COOP_HURT2=1650,0 | 
+x11_03c_p2uses | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_hold.txt | scripts\gun\p2_tele_use.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1 | 
+x12_03c_p2fp | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_hold.txt | scripts\gun\p2_fp.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1 | 
+x13_03c_p2transform | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_hold.txt | scripts\gun\p2_transform.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1;S2_TEST_METER=1900,2 | 
+x14_03c_p2far | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_hold.txt | scripts\gun\p2_far.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1 | 
+x15_03c_p2monkey | 03_Streets_South\03c_Streets | 100 | scripts\gun\p1_hold.txt | scripts\gun\p2_monkey.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1 | 
+x16_03c_bothmonkey | 03_Streets_South\03c_Streets | 100 | scripts\gun\p1_on_then_monkey.txt | scripts\gun\p2_monkey.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1 | 
+x17_03c_heap | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_onoff.txt | scripts\gun\p2_tele_use.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1;S2_HEAP_GUARD=12000 | 
+x18_03c_shake | 03_Streets_South\03c_Streets | 72 | scripts\gun\p1_onoff.txt | scripts\gun\p2_tele_use.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,1;S2_SHAKE=2,30,400 | 
+y01_01b_onoff | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_onoff.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0 | 
+y02_01b_buttons | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_buttons.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0 | 
+y03_01b_transform | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_transform.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0;S2_TEST_METER=1900,1 | 
+y04_01b_creature | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_creature.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0;S2_TEST_METER=1200,1 | 
+y05_01b_fp | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_fp.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0 | 
+y06_01b_p1pause | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_pause.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0 | 
+y07_01b_p2pause | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_hold.txt | scripts\gun\p2_pause.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0 | 
+y08_01b_p1killed | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_hold.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0;S2_COOP_KILL=2200 | 
+y09_01b_p2down | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_hold.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0;S2_COOP_HURT2=2200,0 | 
+y10_01b_p2down_first | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_hold.txt | scripts\gun_p2_walk.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0;S2_COOP_HURT2=1650,0 | 
+y11_01b_p2uses | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_hold.txt | scripts\gun\p2_tele_use.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0 | 
+y12_01b_p2fp | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_hold.txt | scripts\gun\p2_fp.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0 | 
+y13_01b_p2transform | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_hold.txt | scripts\gun\p2_transform.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0;S2_TEST_METER=1900,2 | 
+y14_01b_p2far | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_hold.txt | scripts\gun\p2_far.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0 | 
+y15_01b_p2monkey | 01_Harbor\01b_Harbor_Return | 100 | scripts\gun\p1_hold.txt | scripts\gun\p2_monkey.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0 | 
+y16_01b_bothmonkey | 01_Harbor\01b_Harbor_Return | 100 | scripts\gun\p1_on_then_monkey.txt | scripts\gun\p2_monkey.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0 | 
+y17_01b_heap | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_onoff.txt | scripts\gun\p2_tele_use.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0;S2_HEAP_GUARD=12000 | 
+y18_01b_shake | 01_Harbor\01b_Harbor_Return | 72 | scripts\gun\p1_onoff.txt | scripts\gun\p2_tele_use.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SPOT=1500,C0DCDE7E,0;S2_SHAKE=2,30,400 | 
+t01_ride | 04_Streets_East\04a_Truck_Chase | 90 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1 | 
+t02_p2monkey | 04_Streets_East\04a_Truck_Chase | 110 | scripts\cab_gun_p1.txt | scripts\gun\p2_monkey.txt | S2_COOP=1;S2_TEST_FLAGS=1 | 
+t03_p1buttons | 04_Streets_East\04a_Truck_Chase | 80 | scripts\gun\cab_p1_buttons.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_METER=1000,3 | 
+t04_p2pause | 04_Streets_East\04a_Truck_Chase | 70 | scripts\cab_gun_p1.txt | scripts\gun\cab_p2_pause.txt | S2_COOP=1;S2_TEST_FLAGS=1 | 
+t05_p1pause | 04_Streets_East\04a_Truck_Chase | 70 | scripts\cab_pause_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1 | 
+t06_p2teleport | 04_Streets_East\04a_Truck_Chase | 75 | scripts\cab_gun_p1.txt | scripts\gun\cab_p2_tele.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_METER=1000,3 | 
+t07_killed3 | 04_Streets_East\04a_Truck_Chase | 150 |  | scripts\gun\p2_monkey.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_COOP_KILL=1500~3200~5200 | 
+t08_p2hurt | 04_Streets_East\04a_Truck_Chase | 70 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_COOP_HURT2=1500,0 | 
+t09_nobody | 04_Streets_East\04a_Truck_Chase | 150 |  |  | S2_COOP=1;S2_TEST_FLAGS=1 | 
+t10_load | 04_Streets_East\04a_Truck_Chase | 100 | scripts\load_newest.txt | scripts\gun\p2_monkey.txt | S2_COOP=1;S2_TEST_FLAGS=1 | 315ACD4A9CFC
+t11_load_twice | 04_Streets_East\04a_Truck_Chase | 120 | scripts\gun\load_twice.txt | scripts\gun\p2_monkey.txt | S2_COOP=1;S2_TEST_FLAGS=1 | 315ACD4A9CFC
+t12_to_the_end | 04_Streets_East\04a_Truck_Chase | 280 | scripts\cab_gun_p1.txt | scripts\gun\p2_monkey_b.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+t13_heap | 04_Streets_East\04a_Truck_Chase | 120 | scripts\cab_gun_p1.txt | scripts\gun\p2_monkey.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_HEAP_GUARD=12000;S2_COOP_KILL=3200 | 
+t14_shake | 04_Streets_East\04a_Truck_Chase | 120 | scripts\cab_gun_p1.txt | scripts\gun\p2_monkey.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_SHAKE=2,30,400;S2_COOP_KILL=3200 | 
+t15_leave_for_03b | 04_Streets_East\04a_Truck_Chase | 90 | scripts\load_newest.txt | scripts\gun\p2_monkey.txt | S2_COOP=1;S2_TEST_FLAGS=1 | 23D3CB02DF04
+t16_come_from_03b | 03_Streets_South\03b_Streets | 100 | scripts\load_newest.txt | scripts\gun\p2_monkey.txt | S2_COOP=1;S2_TEST_FLAGS=1 | 315ACD4A9CFC
+t17_end_heap | 04_Streets_East\04a_Truck_Chase | 280 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_HEAP_GUARD=12000;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+t18_killed_paused | 04_Streets_East\04a_Truck_Chase | 100 | scripts\cab_pause_p1.txt | scripts\gun\cab_p2_pause.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_COOP_KILL=1750~2000 | 

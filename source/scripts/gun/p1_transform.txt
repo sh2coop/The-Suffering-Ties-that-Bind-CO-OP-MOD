@@ -1,0 +1,10 @@
+# on the gun with a full meter: the change of form
+40 X 0.3
+44 RT 1
+46 WHITE 0.3
+47 BLACK 0.3
+48 WHITE+BLACK 0.4
+50 RT 2
+54 A 0.2
+58 X 0.3
+60 LS 1

@@ -1,0 +1,15 @@
+# in a level: pause, Load Game, the first save in the list, Yes
+20 START
+21.5 DOWN
+22.3 DOWN
+23.5 A
+27 A
+29 LEFT
+30.5 A
+60 START
+61.5 DOWN
+62.3 DOWN
+63.5 A
+67 A
+69 LEFT
+70.5 A

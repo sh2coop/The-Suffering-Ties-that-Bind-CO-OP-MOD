@@ -966,20 +966,39 @@ void Carried() {
     static bool truck_noted = false;
     if (!mounted) truck_noted = false;
     if (g_cab && g_carried && g_player && mem::Spans(g_player, 0x20) && !(ReadF(g_player + 0x16) > 0.0f)) return;
+    // (The truck can leave him behind: in the tests of 2026-12-01, runs g1_t12, g2_f4 and g2_k1, the level's "drive
+    // on" came while the truck was still arriving at its dead end and it drove off without the gun and Player 1, who
+    // sat on the gun in the road for a minute, still "mounted". With no vehicle within 8 m the seat view went off and
+    // the old rule stood: "carried off on a mount", one view, Player 2 without a picture or controls for as long as it
+    // lasted. A Player 1 whose vehicle has been gone for half a second is not carried: Player 2 comes back beside
+    // him with his own half. It begins again when a vehicle beside him moves and he moves with it.)
+    static const bool old_way = std::getenv("S2_COOP_OLD_CARRIED") != nullptr;  // tests: as version 82
+    static int truck_away = 0;
+    static float self_from[3] = {0, 0, 0};
+    if (!old_way && g_carried && mounted && g_second_object && g_player_object && CabWanted() && !CabTruck()) {
+        if (++truck_away > 30) {
+            g_carried = false, truck_noted = false, truck_away = 0;
+            for (int i = 0; i < 3; i++) got_on[i] = ReadF(g_player_object + kPosition + i * 4);
+            LOGR("coop: Player 1 is on a mount but no vehicle is with him any more (at %.1f %.1f %.1f): he is not carried, Player 2 has his own half again",
+                 got_on[0], got_on[1], got_on[2]);
+        }
+    } else truck_away = 0;
     if (!mounted || !g_second_object) g_carried = false;
     else if (!g_carried && g_player_object) {
         bool rolls = false;
         if (CabWanted())
             if (uint32_t truck = CabTruck()) {
-                float gone = 0;
+                float gone = 0, self = 0;
                 for (int i = 0; i < 3; i++) {
                     float v = ReadF(truck + kPosition + i * 4) - truck_from[i];
                     gone += v * v;
+                    float s = ReadF(g_player_object + kPosition + i * 4) - self_from[i];
+                    self += s * s;
                 }
                 if (!truck_noted) {
                     truck_noted = true;
-                    for (int i = 0; i < 3; i++) truck_from[i] = ReadF(truck + kPosition + i * 4);
-                } else rolls = gone > 0.05f * 0.05f;
+                    for (int i = 0; i < 3; i++) truck_from[i] = ReadF(truck + kPosition + i * 4), self_from[i] = ReadF(g_player_object + kPosition + i * 4);
+                } else rolls = gone > 0.05f * 0.05f && (old_way || self > 0.05f * 0.05f);  // (the vehicle moves and he moves with it: not a truck driving past a fixed gun)
             }
         float d = 0, moved = 0;
         for (int i = 0; i < 3; i++) {

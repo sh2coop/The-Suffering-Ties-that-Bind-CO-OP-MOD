@@ -1,0 +1,25 @@
+# third round of the mounted guns' tests (tools/matrix.ps1)
+m1_p1_options | 04_Streets_East\04a_Truck_Chase | 90 | scripts\gun\cab_p1_options.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1 | 
+m2_p2_coop_page | 04_Streets_East\04a_Truck_Chase | 80 | scripts\cab_gun_p1.txt | scripts\gun\cab_p2_coop_page.txt | S2_COOP=1;S2_TEST_FLAGS=1 | 
+m3_p1_saves | 04_Streets_East\04a_Truck_Chase | 110 | scripts\gun\cab_p1_save.txt | scripts\gun\p2_monkey.txt | S2_COOP=1;S2_TEST_FLAGS=1 | 
+m4_p1_coop_page | 04_Streets_East\04a_Truck_Chase | 80 | scripts\gun\cab_p1_coop_page.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1 | 
+s1_alone_pushed | 04_Streets_East\04a_Truck_Chase | 200 | scripts\cab_gun_p1.txt |  | S2_TEST_GOD=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+s2_alone_pushed | 04_Streets_East\04a_Truck_Chase | 200 | scripts\cab_gun_p1.txt |  | S2_TEST_GOD=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+s3_alone_pushed | 04_Streets_East\04a_Truck_Chase | 200 | scripts\cab_gun_p1.txt |  | S2_TEST_GOD=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+s4_alone_pushed | 04_Streets_East\04a_Truck_Chase | 200 | scripts\cab_gun_p1.txt |  | S2_TEST_GOD=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+s5_alone_pushed | 04_Streets_East\04a_Truck_Chase | 200 | scripts\cab_gun_p1.txt |  | S2_TEST_GOD=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+s6_alone_pushed | 04_Streets_East\04a_Truck_Chase | 200 | scripts\cab_gun_p1.txt |  | S2_TEST_GOD=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+o1_coop_old_pushed | 04_Streets_East\04a_Truck_Chase | 200 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_COOP_OLD_CARRIED=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+o2_coop_old_pushed | 04_Streets_East\04a_Truck_Chase | 200 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_COOP_OLD_CARRIED=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+o3_coop_old_pushed | 04_Streets_East\04a_Truck_Chase | 200 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_COOP_OLD_CARRIED=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+o4_coop_old_pushed | 04_Streets_East\04a_Truck_Chase | 200 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_COOP_OLD_CARRIED=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+o5_coop_old_pushed | 04_Streets_East\04a_Truck_Chase | 200 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_COOP_OLD_CARRIED=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+o6_coop_old_pushed | 04_Streets_East\04a_Truck_Chase | 200 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_COOP_OLD_CARRIED=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+v1_coop_fix_pushed | 04_Streets_East\04a_Truck_Chase | 230 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+v2_coop_fix_pushed | 04_Streets_East\04a_Truck_Chase | 230 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+v3_coop_fix_pushed | 04_Streets_East\04a_Truck_Chase | 230 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+v4_coop_fix_pushed | 04_Streets_East\04a_Truck_Chase | 230 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+v5_coop_fix_pushed | 04_Streets_East\04a_Truck_Chase | 230 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+v6_coop_fix_pushed | 04_Streets_East\04a_Truck_Chase | 230 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+v7_coop_fix_pushed | 04_Streets_East\04a_Truck_Chase | 230 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 
+v8_coop_fix_pushed | 04_Streets_East\04a_Truck_Chase | 230 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1 | 

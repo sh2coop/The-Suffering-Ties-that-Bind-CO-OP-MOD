@@ -1,0 +1,14 @@
+# Player 2 pauses and resumes while Player 1 is on the gun
+44 START
+46 DOWN
+46.5 DOWN
+47 UP
+48 START
+50 START
+50.5 START
+52 BACK
+54 START
+55 B
+56 START
+57 START
+58 LS 2

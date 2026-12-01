@@ -1,0 +1,8 @@
+# the mounted guns of each level that has any (tools\matrix.ps1)
+c01a | 01_Harbor\01a_Harbor_Base           | 40 | | | S2_COOP=1;S2_TEST_CENSUS=700;S2_TEST_KIND=C0DCDE7E |
+c01b | 01_Harbor\01b_Harbor_Return         | 40 | | | S2_COOP=1;S2_TEST_CENSUS=700;S2_TEST_KIND=C0DCDE7E |
+c02c | 02_Streets_North\02c_Tunnels_to_Harbor | 40 | | | S2_COOP=1;S2_TEST_CENSUS=700;S2_TEST_KIND=C0DCDE7E |
+c03c | 03_Streets_South\03c_Streets        | 40 | | | S2_COOP=1;S2_TEST_CENSUS=700;S2_TEST_KIND=C0DCDE7E |
+c04a | 04_Streets_East\04a_Truck_Chase     | 40 | | | S2_COOP=1;S2_TEST_CENSUS=700;S2_TEST_KIND=C0DCDE7E |
+c07b | 07_Prison_Industry\07b_Industry     | 40 | | | S2_COOP=1;S2_TEST_CENSUS=700;S2_TEST_KIND=C0DCDE7E |
+c09A | 09_Slums_Grouphome\09A_Slums_Grouphome | 40 | | | S2_COOP=1;S2_TEST_CENSUS=700;S2_TEST_KIND=C0DCDE7E |

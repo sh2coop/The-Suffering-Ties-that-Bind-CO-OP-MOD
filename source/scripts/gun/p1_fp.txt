@@ -1,0 +1,9 @@
+# first person, then onto the gun, first person on it, off, first person
+37.5 UP 0.1
+40 X 0.3
+43 RT 2
+46 UP 0.1
+48 RT 1
+50 X 0.3
+52 UP 0.1
+54 RT 1

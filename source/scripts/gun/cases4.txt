@@ -1,0 +1,7 @@
+# the truck sent off early (tools\matrix.ps1): as version 82 and with the fix
+oa | 04_Streets_East\04a_Truck_Chase | 100 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_COOP_OLD_CARRIED=1;S2_TEST_SEND=1500,5DE4C0AE,0,1 |
+na | 04_Streets_East\04a_Truck_Chase | 100 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_TEST_SEND=1500,5DE4C0AE,0,1 |
+ob | 04_Streets_East\04a_Truck_Chase | 100 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_COOP_OLD_CARRIED=1;S2_TEST_SEND=1500,5DE4C0AE,20,190 |
+nb | 04_Streets_East\04a_Truck_Chase | 100 | scripts\cab_gun_p1.txt | scripts\cab_look_p2.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_GOD=1;S2_TEST_SEND=1500,5DE4C0AE,20,190 |
+oc | 04_Streets_East\04a_Truck_Chase | 230 | scripts\cab_gun_p1.txt | scripts\gun\p2_monkey_b.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_COOP_OLD_CARRIED=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1;S2_COOP_KILL=8400~10200 |
+nc | 04_Streets_East\04a_Truck_Chase | 230 | scripts\cab_gun_p1.txt | scripts\gun\p2_monkey_b.txt | S2_COOP=1;S2_TEST_FLAGS=1;S2_TEST_SEND=6700,5DE4C0AE,20,190~10800,5DE4C0AE,0,1;S2_COOP_KILL=8400~10200 |

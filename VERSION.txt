@@ -1,1 +1,1 @@
-82 2026-11-30 The Scorpion pickup loop is fixed: in first person, walking onto the second Scorpion of a pair no longer swaps the two guns every frame (endless rounds, looping sound, only able to move); you get the pair. The log names who gives each item and each gun dropped or picked up.
+83 2026-12-01 Truck ride: if the truck ever drives off without Player 1, Player 2 gets his own half of the screen back within a second instead of losing his picture and controls. Found in 117 test games of the mounted guns; everything else held.

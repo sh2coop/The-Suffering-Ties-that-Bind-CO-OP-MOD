@@ -1,0 +1,8 @@
+# Player 2 comes to the gun and goes into first person beside it
+42 A+B+X+Y 5.6
+49 UP 0.1
+50 RT 1
+52 RSL 1
+54 X 0.3
+56 UP 0.1
+58 RT 1

@@ -1,0 +1,24 @@
+# on the truck's gun: every button
+20 X 0.3
+22 Y 0.2
+23 UP 0.1
+24 A 0.2
+25 B 0.3
+26 WHITE 0.3
+27 BLACK 0.3
+27.5 WHITE+BLACK 0.4
+28.5 L3 0.2
+29 R3 0.2
+30 LT 1
+31.5 LS 2
+34 X 0.8
+36 BACK 0.2
+37 DOWN 0.1
+38 LEFT 0.1
+39 RIGHT 0.1
+40 RT 3
+44 X 0.3
+45 X 0.3
+46 X 0.3
+48 Y 0.8
+50 RT 4

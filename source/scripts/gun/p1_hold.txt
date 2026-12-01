@@ -1,0 +1,10 @@
+# Player 1 gets on the gun the test put him at, fires and sweeps, stays on
+40 X 0.3
+44 RT 2
+47 RSR 1
+49 RT 3
+53 RSL 2
+56 RT 3
+60 RS 1
+62 RSD 1
+64 RT 3

@@ -1,0 +1,2 @@
+# Player 2 walks away for half a minute
+30 LS 32

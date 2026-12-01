@@ -1,0 +1,11 @@
+# on the gun: pause and resume, quickly too
+40 X 0.3
+44 START
+47 START
+48 RT 2
+51 START
+51.6 START
+52.2 START
+54 START
+55 RT 2
+58 X 0.3

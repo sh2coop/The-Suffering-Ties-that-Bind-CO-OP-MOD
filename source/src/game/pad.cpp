@@ -232,7 +232,8 @@ void Hook(int port, input::Pad& p) {
     }
     if (port == 1) {
         // a second controller for tests: pad_script2.txt beside the exe plugs one in on port 1 and plays it
-        static const std::vector<Press> script2 = LoadScript("pad_script2.txt");
+        // (S2_PAD_SCRIPT2=<file> names another one: several test games from one folder, each with its own)
+        static const std::vector<Press> script2 = LoadScript(std::getenv("S2_PAD_SCRIPT2") ? std::getenv("S2_PAD_SCRIPT2") : "pad_script2.txt");
         if (!script2.empty()) {
             p.connected = true;
             double t = Now();
