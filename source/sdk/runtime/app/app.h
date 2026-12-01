@@ -20,7 +20,10 @@ inline constexpr uint32_t kFpsCapRefresh = 1;  // fps_cap: just under the monito
 struct Settings {
     DisplayMode display_mode = DisplayMode::Borderless;
     uint32_t width = 0, height = 0;  // 0 is the desktop mode
-    uint32_t render_percent = 100;   // of the output height
+    // [local change, The Suffering: Ties That Bind] 150 by default: the frame is drawn 1.5 times larger than shown
+    // ("Smooth edges" in the Options; the owner's choice of 2026-12-01). Settings key smooth_edges: every earlier
+    // version saved render_percent = 100, its default then, so that key is no longer read.
+    uint32_t render_percent = 150;   // of the output height
     uint32_t fps_cap = 60;           // 0 unlimited, kFpsCapRefresh the monitor's refresh rate
     bool thread_turns = true;        // [local change, The Suffering: Ties That Bind] kernel/gate.h: the title's threads run one at a time
     bool vsync = true;

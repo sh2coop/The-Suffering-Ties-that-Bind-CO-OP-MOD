@@ -92,7 +92,9 @@ builds and while you play; nothing is downloaded and no game data comes with thi
 ## Also in this port
 
 - A sharper picture: 16x texture filtering (floors and walls stay sharp at an angle) and adjustable sharpening and clarity of
-  the finished frame. *Options, Display and Co-op, Picture settings* (left or right on the top row).
+  the finished frame, and Smooth edges (the picture drawn up to twice as large as the screen and averaged down;
+  1.5x by default, Off if your graphics card is slow). *Options, Display and Co-op, Picture settings* (left or
+  right on the top row).
 - 60 or 120 frames a second at the game's correct speed, widescreen and ultrawide, a resolution list, window modes
   and VSync in the game's own Options menu.
 - Xbox, PlayStation and Switch controllers, and the keyboard: arrows = d-pad, Enter = START, Backspace = BACK,

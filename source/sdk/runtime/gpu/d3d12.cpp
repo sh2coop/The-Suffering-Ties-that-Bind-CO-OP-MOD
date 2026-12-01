@@ -614,6 +614,7 @@ private:
     bool BindTargets(const State& s);
     void EnsureVertexShader(const State& s, const Assembled& a, DrawShaders& sh);
     bool BindStageTexturesAndTargets(const State& s, DrawTextures& stages);
+    ID3D12Resource* WideCopy(Target& t, int stage, DrawTextures& stages);  // [local change, The Suffering: Ties That Bind]
     ID3D12Resource* BindTexture(const State& s, int stage, DrawTextures& stages);
     ID3D12Resource* BindTargetTexture(const State& s, int stage, const TextureDesc& d, Target& t, bool box,
                                       DrawTextures& stages);
@@ -1177,6 +1178,7 @@ void D3D12Backend::ReleaseTarget(std::unordered_map<uint64_t, Target>::iterator 
     (it->second.depth ? free_dsv_ : free_rtv_).push_back(it->second.view);
     CurrentFrame().garbage.push_back(it->second.res);
     if (it->second.fb) CurrentFrame().garbage.push_back(it->second.fb);
+    if (it->second.mini) CurrentFrame().garbage.push_back(it->second.mini);  // [local change, The Suffering: Ties That Bind]
     targets_.erase(it);
 }
 
@@ -1186,6 +1188,7 @@ bool D3D12Backend::CreateTargetResource(Target& t, const Surface& s) {
     if (ext_) ext_->MakeTarget(s, t.depth, t.gw, t.gh, sc, t.fmt);
     t.w = std::max(1u, uint32_t(std::lround(t.gw * sc)));
     t.h = std::max(1u, uint32_t(std::lround(t.gh * sc)));
+    if (diag::Perf()) LOGI("perf: new %s target %ux%u at %08X, drawn %ux%u", t.depth ? "depth" : "colour", t.gw, t.gh, s.data, t.w, t.h);  // [local change]
     D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
     D3D12_RESOURCE_DESC td = Texture2DDesc(DXGI_FORMAT_UNKNOWN, t.w, t.h);
     D3D12_CLEAR_VALUE cv{};
@@ -1891,6 +1894,38 @@ TexKind TextureKind(const TextureDesc& d) {
 
 constexpr float kUpscaledMin = 1.01f;  // host texels per console texel past rounding: the target is upscaled
 
+// [local change, The Suffering: Ties That Bind] A pass that shrinks an upscaled target (this title: its glow, the
+// 640 x 480 frame into a 256 x 256 picture, once a view) takes each of its taps as a box over 3 console texels, and
+// with one filtered sample for every two host texels that is (1.5 x scale) squared samples a pixel: 81 at 6 times
+// the console's size, 144 at 7.5, 196 at 9, for each pixel of a target that is itself drawn larger. That one pass
+// was most of the frame's cost on the graphics card and grew with the fourth power of the render scale (a 1.25
+// times larger frame ran at 121 instead of 360 frames a second, a 1.5 times larger one at 60). Now the pass reads a
+// copy of the target at twice the console's size, each of its texels the average of the host texels it covers:
+// 9 samples a pixel whatever the scale, the same box. S2_GPU_OLD_WIDE=1 reads the target itself as before.
+constexpr uint32_t kWideCopyScale = 2;     // the copy's texels per console texel
+constexpr float kWideCopyAbove = 2.5f;     // host texels per console texel from which the copy is used
+
+ID3D12Resource* D3D12Backend::WideCopy(Target& t, int stage, DrawTextures& stages) {
+    static const bool old = std::getenv("S2_GPU_OLD_WIDE") != nullptr;
+    uint32_t sw = t.gw * kWideCopyScale, sh = t.gh * kWideCopyScale;
+    if (old || t.fmt != kBgra || t.range != 1 || float(t.w) < kWideCopyAbove * float(t.gw) || !sw || !sh) return nullptr;
+    if (t.mini && (t.mini_w != sw || t.mini_h != sh)) {
+        CurrentFrame().garbage.push_back(t.mini);
+        t.mini = nullptr;
+    }
+    float ratio = std::max(float(t.w) / float(sw), float(t.h) / float(sh));
+    ShrinkOptions o{.taps = uint32_t(std::clamp(std::ceil(ratio - 0.01f), 1.0f, 8.0f)), .into = t.mini.Get(), .into_state = t.mini_state};
+    ComPtr<ID3D12Resource> down = Shrink(t.res.Get(), t.state, t.fmt, sw, sh, o);
+    if (!down) return nullptr;
+    t.mini = down;
+    t.mini_w = sw, t.mini_h = sh;
+    t.mini_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    Transition(t.mini.Get(), t.mini_state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    stages.wide[stage] *= float(sw) / float(t.w);
+    stages.sv[stage].Format = kBgra;
+    return t.mini.Get();
+}
+
 ID3D12Resource* D3D12Backend::BindTargetTexture(const State& s, int stage, const TextureDesc& d, Target& t, bool box,
                                                 DrawTextures& stages) {
     TexInfo& info = stages.info[stage];
@@ -1908,14 +1943,26 @@ ID3D12Resource* D3D12Backend::BindTargetTexture(const State& s, int stage, const
     // a pass shrinking it averages each tap over a console texel, else upscaled taps skip texels and ghost
     Target* rt = FindTarget(s.rt, false);
     float k = float(t.w) / (t.gw * stages.k[stage]);
+    bool wide = false;
     if (!t.depth && box && k > kUpscaledMin && rt && rt != &t && (t.gw > rt->gw || t.gh > rt->gh)) {
         stages.wide[stage] = k;
         info.flags |= kTexWide;
+        wide = true;
+        if (diag::Perf()) {  // [local change, The Suffering: Ties That Bind] each kind of such a pass, once
+            static std::unordered_set<uint64_t> seen;
+            uint64_t key = uint64_t(t.gw) << 48 | uint64_t(t.gh) << 32 | uint64_t(rt->gw) << 16 | rt->gh;
+            if (seen.size() < 32 && seen.insert(key ^ uint64_t(stage) << 60).second)
+                LOGI("perf: wide pass: stage %d reads %ux%u (drawn %ux%u) into %ux%u (drawn %ux%u), %.2f host texels a console texel", stage,
+                     t.gw, t.gh, t.w, t.h, rt->gw, rt->gh, rt->w, rt->h, k);
+        }
     }
     if (ext_) ext_->Sampled(d, &t, 0, info);
     sv.Format = t.depth ? kDepthRead : t.fmt;
     // the console reads the pixels it is about to overwrite: give the draw a copy
     if (feedback) return Feedback(t);
+    if (wide) {
+        if (ID3D12Resource* small_copy = WideCopy(t, stage, stages)) return small_copy;
+    }
     Transition(t.res.Get(), t.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     if (t.depth) info.shadow = ShadowDepthKind(d.format);
     info.kind = kTex2D;

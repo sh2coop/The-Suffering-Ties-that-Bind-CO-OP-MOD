@@ -46,6 +46,11 @@ struct Target {
     uint64_t now_frame = ~0ull, now_sig = 0;
     bool taken = false;
     uint64_t own_frame = ~0ull;  // the frame its bytes were last noted as its own (D3D12Backend::BindTargets)
+    // [local change, The Suffering: Ties That Bind] the copy at twice the console's size that a shrinking pass reads
+    // (D3D12Backend::WideCopy)
+    Microsoft::WRL::ComPtr<ID3D12Resource> mini;
+    D3D12_RESOURCE_STATES mini_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    uint32_t mini_w = 0, mini_h = 0;
 };
 
 // what the renderer lends an extension, on the render thread

@@ -1,6 +1,6 @@
 # Options, Display and Co-op: the section row, the Display section (5 rows), then the Picture section: HD textures,
 # Texture filtering, Sharpness (one step right and back), Clarity (one step right and back).
-# Marks at 42.5, 45, 48.5, 52, 56 s (S2_TEST_MARK_AT).
+# Then Smooth edges: two steps right (1.25x, 1.5x) and back. Marks at 45, 56, 61 s (S2_TEST_MARK_AT).
 28 RIGHT
 29.5 RIGHT
 31 A
@@ -17,3 +17,8 @@
 54 DOWN
 55 RIGHT
 57 LEFT
+58 DOWN
+59.5 RIGHT
+62.5 RIGHT
+64 LEFT
+65 LEFT

@@ -46,7 +46,7 @@ void Load() {
         if (mode == kModes[i]) s.display_mode = DisplayMode(i);
     s.width = t["width"].value_or(s.width);
     s.height = t["height"].value_or(s.height);
-    s.render_percent = t["render_percent"].value_or(s.render_percent);
+    s.render_percent = std::clamp(t["smooth_edges"].value_or(s.render_percent), 50u, 200u);  // [local change] see Settings
     s.fps_cap = t["fps_cap"].value_or(s.fps_cap);
     s.thread_turns = t["thread_turns"].value_or(s.thread_turns);  // [local change] read, never written: a switch for a player who is told to try it
     s.vsync = t["vsync"].value_or(s.vsync);
@@ -74,7 +74,7 @@ toml::table Table() {
     toml::table t{{"display_mode", kModes[uint32_t(s.display_mode)]},
                   {"width", int64_t(s.width)},
                   {"height", int64_t(s.height)},
-                  {"render_percent", int64_t(s.render_percent)},
+                  {"smooth_edges", int64_t(s.render_percent)},
                   {"fps_cap", int64_t(s.fps_cap)},
                   {"vsync", s.vsync},
                   {"texture_filtering", int64_t(s.aniso)},

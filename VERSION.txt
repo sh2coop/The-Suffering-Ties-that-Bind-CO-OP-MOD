@@ -1,1 +1,1 @@
-86 2026-12-01 Clarity: a new setting in Options, Picture settings (50% by default) that brings out folds, bumps and grain; Sharpness is 40% by default
+87 2026-12-01 Smooth edges: the picture is drawn 1.5 times larger than the screen and averaged down (Options, Picture settings: Off, 1.25x, 1.5x, 2x). The game's glow costs far less, so the frame rate is higher than before at the normal size too

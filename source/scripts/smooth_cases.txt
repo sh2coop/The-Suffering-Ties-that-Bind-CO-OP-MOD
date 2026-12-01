@@ -1,0 +1,14 @@
+# crash tests for Smooth edges (the frame drawn larger than shown) and the glow's small copy (tools\matrix.ps1):
+# split screen, both players in random play for five minutes, in eight levels; the owner's 03b save with changes of
+# form for ten minutes. Run once as it is (1.5x, the default) and once with -More "smooth_edges = 200".
+m00a | 00_Prison_Riot\00a_Prison_Riot           | 330 | scripts\monkey_p1.txt  | scripts\monkey_p2.txt  | S2_COOP=1 |
+m01a | 01_Harbor\01a_Harbor_Base                | 330 | scripts\monkey2_p1.txt | scripts\monkey2_p2.txt | S2_COOP=1 |
+m01b | 01_Harbor\01b_Harbor_Return              | 330 | scripts\monkey_p1.txt  | scripts\monkey2_p2.txt | S2_COOP=1 |
+m02a | 02_Streets_North\02a_Tunnels_to_Apt      | 330 | scripts\monkey2_p1.txt | scripts\monkey_p2.txt  | S2_COOP=1 |
+m03b | 03_Streets_South\03b_Streets             | 330 | scripts\monkey_p1.txt  | scripts\monkey_p2.txt  | S2_COOP=1 |
+m03c | 03_Streets_South\03c_Streets             | 330 | scripts\monkey2_p1.txt | scripts\monkey2_p2.txt | S2_COOP=1 |
+m04a | 04_Streets_East\04a_Truck_Chase          | 330 | scripts\monkey_p1.txt  | scripts\monkey_p2.txt  | S2_COOP=1 |
+m07a | 07_Prison_Industry\07a_Industry          | 330 | scripts\monkey2_p1.txt | scripts\monkey_p2.txt  | S2_COOP=1 |
+m09a | 09_Slums_Grouphome\09A_Slums_Grouphome   | 330 | scripts\monkey_p1.txt  | scripts\monkey2_p2.txt | S2_COOP=1 |
+save | 03_Streets_South\03b_Streets             | 620 | scripts\soak_long_p1.txt | scripts\soak_long_p2.txt | S2_COOP=1 | 23D3CB02DF04
+solo | 03_Streets_South\03b_Streets             | 330 | scripts\monkey_p1.txt  |                        | |
