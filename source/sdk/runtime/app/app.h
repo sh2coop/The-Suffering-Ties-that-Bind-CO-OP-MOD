@@ -24,7 +24,12 @@ struct Settings {
     uint32_t fps_cap = 60;           // 0 unlimited, kFpsCapRefresh the monitor's refresh rate
     bool thread_turns = true;        // [local change, The Suffering: Ties That Bind] kernel/gate.h: the title's threads run one at a time
     bool vsync = true;
-    uint32_t aniso = 0;              // 0 as the game asks
+    // [local change, The Suffering: Ties That Bind] 16x by default (settings key texture_filtering; the older key
+    // anisotropic_filtering was saved as 0 by every earlier version, so it is only read when above 0); 0 as the game asks
+    uint32_t aniso = 16;
+    // [local change, The Suffering: Ties That Bind] sharpening of the finished frame as it is shown, 0 to 100 (d3d12.cpp
+    // BlitFrame, contrast adaptive)
+    uint32_t sharpen = 50;
     bool custom_textures = true;     // images in textures\replacement\ beside the exe replace the game's
     bool dump_textures = false;      // each texture once into textures\dumps\ beside the exe
     uint32_t texture_dump_format = 0;  // 0 PNG, 1 DDS

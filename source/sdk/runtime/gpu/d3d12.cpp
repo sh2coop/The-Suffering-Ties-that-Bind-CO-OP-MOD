@@ -114,7 +114,7 @@ bool CaptureOn() {
 }
 
 const char* kBlitHlsl = R"(
-cbuffer B : register(b1) { float4 uvrect; float4 opts; };
+cbuffer B : register(b1) { float4 uvrect; float4 opts; float4 more; };
 Texture2D img : register(t0);
 Texture2D lut : register(t1);
 SamplerState ls : register(s0);
@@ -127,13 +127,27 @@ O vs(uint id : SV_VertexID) {
     o.uv = uvrect.xy + t * uvrect.zw;
     return o;
 }
-float4 psmain(O i) : SV_Target {
+float4 Box(float2 uv, float2 px, int n) {
     float4 c = 0;
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) c += img.SampleLevel(ls, uv + px * ((float2(x, y) + 0.5) / n - 0.5), 0);
+    return c / (n * n);
+}
+float4 psmain(O i) : SV_Target {
     int n = max((int)opts.z, 1);
     float2 px = fwidth(i.uv);
-    for (int y = 0; y < n; y++)
-        for (int x = 0; x < n; x++) c += img.SampleLevel(ls, i.uv + px * ((float2(x, y) + 0.5) / n - 0.5), 0);
-    c /= n * n;
+    float4 c = Box(i.uv, px, n);
+    if (more.x > 0) {
+        // contrast adaptive sharpening (after AMD's FidelityFX CAS): the four neighbours of the shown pixel, the
+        // weight smaller where the neighbourhood already has strong contrast, so edges do not ring
+        float3 a = Box(i.uv + float2(0, -px.y), px, n).rgb, b = Box(i.uv + float2(-px.x, 0), px, n).rgb;
+        float3 d = Box(i.uv + float2(px.x, 0), px, n).rgb, e = Box(i.uv + float2(0, px.y), px, n).rgb;
+        float3 mn = min(c.rgb, min(min(a, b), min(d, e)));
+        float3 mx = max(c.rgb, max(max(a, b), max(d, e)));
+        float3 amp = sqrt(saturate(min(mn, 1 - mx) / max(mx, 1e-4)));
+        float3 w = amp * (-1.0 / lerp(8.0, 5.0, saturate(more.x)));
+        c.rgb = saturate((c.rgb + (a + b + d + e) * w) / (1 + 4 * w));
+    }
     c.rgb *= opts.w;
     if (opts.x > 0) c.rgb = float3(lut.Sample(ps, float2(c.r, 0.5)).r, lut.Sample(ps, float2(c.g, 0.5)).g, lut.Sample(ps, float2(c.b, 0.5)).b);
     return float4(c.rgb, opts.y > 0 ? c.a : 1);
@@ -423,6 +437,7 @@ struct BlitOptions {
     uint32_t taps = 1;        // n x n box filter per pixel
     float mul = 1;            // colour scale
     DXGI_FORMAT rtv = kBgra;  // the target's format
+    float sharpen = 0;        // [local change, The Suffering: Ties That Bind] 0 to 1, the finished frame's (BlitFrame)
     bool over = false;        // premultiplied over the target, which keeps its alpha
 };
 
@@ -1526,8 +1541,9 @@ void D3D12Backend::Blit(ID3D12Resource* src, DXGI_FORMAT fmt, const float uvrect
     dev_->CreateShaderResourceView(lut_.Get(), &sv, Cpu(srv_heap_.Get(), slot + 1, srv_inc_));
     uint32_t si = EnsureBlitSamplers();
     Alloc cb = Upload(256, 256);
-    float c[8] = {uvrect[0], uvrect[1], uvrect[2], uvrect[3],
-                  o.gamma ? 1.0f : 0.0f, o.alpha ? 1.0f : 0.0f, float(o.taps), o.mul};
+    float c[12] = {uvrect[0], uvrect[1], uvrect[2], uvrect[3],
+                   o.gamma ? 1.0f : 0.0f, o.alpha ? 1.0f : 0.0f, float(o.taps), o.mul,
+                   o.sharpen, 0, 0, 0};
     std::memcpy(cb.cpu, c, sizeof(c));
     DrawFullScreen(EnsureBlitPipeline(o.rtv, o.over), cb.gpu, slot, si);
 }
@@ -3547,7 +3563,12 @@ void D3D12Backend::BlitFrame(Target& t, D3D12_CPU_DESCRIPTOR_HANDLE rh) {
     cl_->RSSetScissorRects(1, &scissor);
     binds_ = {};
     Transition(t.res.Get(), t.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    Blit(t.res.Get(), t.fmt, uv, {.gamma = gamma_, .mul = std::clamp(g_fade.load(), 0.0f, 1.0f)});
+    // [local change, The Suffering: Ties That Bind] The frame is drawn larger than it is shown (6 times 480 rows for
+    // a 1600 row screen): each shown pixel is the average of the drawn ones it covers (a single filtered sample
+    // skipped rows and shimmered), then sharpened by the player's setting.
+    uint32_t taps = uint32_t(std::clamp(std::ceil(std::max(float(t.w) / vw, float(t.h) / vh) - 0.01f), 1.0f, 4.0f));
+    float sharpen = float(std::min<uint32_t>(app::Get().sharpen, 100)) / 100.0f;
+    Blit(t.res.Get(), t.fmt, uv, {.gamma = gamma_, .taps = taps, .mul = std::clamp(g_fade.load(), 0.0f, 1.0f), .sharpen = sharpen});
     // split screen: each half's full-screen passes leave the same edge where the halves meet as at the frame's edge
     // (a row not drawn, blurs that sample past their half, left over from the frame before): two rows each side of
     // the middle are covered by a dark bar, as a split screen divides its views

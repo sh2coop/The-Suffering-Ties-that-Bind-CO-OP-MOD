@@ -50,7 +50,10 @@ void Load() {
     s.fps_cap = t["fps_cap"].value_or(s.fps_cap);
     s.thread_turns = t["thread_turns"].value_or(s.thread_turns);  // [local change] read, never written: a switch for a player who is told to try it
     s.vsync = t["vsync"].value_or(s.vsync);
-    s.aniso = t["anisotropic_filtering"].value_or(s.aniso);
+    // [local change, The Suffering: Ties That Bind] see Settings::aniso
+    if (uint32_t old = t["anisotropic_filtering"].value_or(0u); old) s.aniso = old;
+    s.aniso = std::min(t["texture_filtering"].value_or(s.aniso), 16u);
+    s.sharpen = std::min(t["sharpen"].value_or(s.sharpen), 100u);
     s.custom_textures = t["custom_textures"].value_or(s.custom_textures);
     s.dump_textures = t["dump_textures"].value_or(s.dump_textures);
     s.texture_dump_format = std::min(t["texture_dump_format"].value_or(s.texture_dump_format), 1u);
@@ -73,7 +76,8 @@ toml::table Table() {
                   {"render_percent", int64_t(s.render_percent)},
                   {"fps_cap", int64_t(s.fps_cap)},
                   {"vsync", s.vsync},
-                  {"anisotropic_filtering", int64_t(s.aniso)},
+                  {"texture_filtering", int64_t(s.aniso)},
+                  {"sharpen", int64_t(s.sharpen)},
                   {"custom_textures", s.custom_textures},
                   {"dump_textures", s.dump_textures},
                   {"texture_dump_format", int64_t(s.texture_dump_format)},

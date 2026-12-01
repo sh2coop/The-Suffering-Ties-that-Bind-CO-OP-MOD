@@ -59,9 +59,12 @@ HD TEXTURES
   by an AI upscaler (Real-ESRGAN) built into the program, on the graphics card. Nothing is downloaded.
   It runs in the background while the game builds and while you play; the textures you see come first
   and show up as they are done. About 4 minutes on a fast graphics card, about 2.4 GB on the drive.
-  In the game: Options, Display and Co-op, HD textures: Off, Automatic (2x up to 1080p, 4x above),
+  In the game: Options, Display and Co-op, Picture settings (left or right on the top row), HD textures:
+  Off, Automatic (2x up to 1080p, 4x above),
   2x or 4x. Said No at first? Switch it on there, or double-click Build Recomp again.
   The videos (the intro logos, the main menu's background, the pre-rendered scenes) stay as they are.
+  Picture settings also has Texture filtering (16x by default: floors and walls stay sharp at an
+  angle) and Sharpness (Off to 100%, 50% by default).
 
 HD SOUND
 

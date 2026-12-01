@@ -1,1 +1,1 @@
-84 2026-12-01 New look for Player 2: olive trousers and a dirty grey tank top instead of the blue and black. The boots and straps keep their own colours.
+85 2026-12-01 A sharper picture: 16x texture filtering by default, the frame averaged when it is shrunk to the screen, and sharpening; a Picture section in Options (HD textures, Texture filtering, Sharpness)

@@ -91,10 +91,13 @@ constexpr uint32_t kHidden = 2, kIdle = 4, kHighlighted = 5;
 // The rows. The page shows one section at a time (the first row chooses it: Display, or Co-op), so that it is
 // never crowded: a section has at most five rows under its heading, 20 apart. Player 2's own page (he opened it
 // from his pause menu) has his three rows and nothing else.
-enum Row { kSection, kResolution, kWindow, kShape, kRate, kVsync, kHd, kCoop, kChar1, kChar2, kLook1, kLook, kSpeed, kHdSound, kRows };
-int g_section = 0;  // 0 Display, 1 Co-op, 2 Sound
-constexpr int kSections = 3;
-constexpr const char* kSectionNames[kSections] = {"Display", "Co-op", "Sound"};
+enum Row { kSection, kResolution, kWindow, kShape, kRate, kVsync, kHd, kAniso, kSharpen, kCoop, kChar1, kChar2, kLook1, kLook, kSpeed, kHdSound, kRows };
+// Picture: HD textures, texture filtering and sharpness (2026-12-01)
+enum Section { kSecDisplay, kSecPicture, kSecCoop, kSecSound, kSections };
+int g_section = kSecDisplay;
+constexpr const char* kSectionNames[kSections] = {"Display", "Picture", "Co-op", "Sound"};
+constexpr uint32_t kAnisos[] = {0, 2, 4, 8, 16};      // texture_filtering
+constexpr uint32_t kSharpens[] = {0, 25, 50, 75, 100};  // sharpen, percent
 enum Coop { kOff, kSplit, kCoops };
 
 struct Page {
@@ -313,6 +316,14 @@ std::string Value(int row) {
             if (s.hd_textures == 1) return std::string("Automatic (") + HdNow(1) + ")";
             return s.hd_textures == 2 ? "2x" : "4x";
         }
+        case kAniso:
+            if (!s.aniso) return "The game's own";
+            std::snprintf(out, sizeof out, "%ux anisotropic", s.aniso);
+            return out;
+        case kSharpen:
+            if (!s.sharpen) return "Off";
+            std::snprintf(out, sizeof out, "%u%%", s.sharpen);
+            return out;
         case kCoop: return kCoopNames[CoopChoice()];
         case kSection: return kSectionNames[std::clamp(g_section, 0, kSections - 1)];
         case kHdSound: {
@@ -335,7 +346,7 @@ std::string Value(int row) {
     return "";
 }
 
-constexpr const char* kLabels[kRows] = {"Settings", "Resolution", "Window mode", "Picture shape", "Frame rate", "VSync", "HD textures", "Co-op", "Player 1 character", "Player 2 character", "Player 1 look", "Player 2 look", "Player 2 look speed", "HD sound"};
+constexpr const char* kLabels[kRows] = {"Settings", "Resolution", "Window mode", "Picture shape", "Frame rate", "VSync", "HD textures", "Texture filtering", "Sharpness", "Co-op", "Player 1 character", "Player 2 character", "Player 1 look", "Player 2 look", "Player 2 look speed", "HD sound"};
 
 // What is on the page now: Player 2's own page, his three rows; otherwise the section's rows under the row that
 // chooses the section.
@@ -344,9 +355,10 @@ bool Visible(int row) {
     if (SecondsPage()) return row == kChar2 || row == kLook || row == kSpeed;
     switch (row) {
         case kSection: return true;
-        case kResolution: case kWindow: case kShape: case kRate: case kVsync: case kHd: return g_section == 0;
-        case kCoop: case kChar1: case kChar2: case kLook1: case kLook: case kSpeed: return g_section == 1;
-        case kHdSound: return g_section == 2;
+        case kResolution: case kWindow: case kShape: case kRate: case kVsync: return g_section == kSecDisplay;
+        case kHd: case kAniso: case kSharpen: return g_section == kSecPicture;
+        case kCoop: case kChar1: case kChar2: case kLook1: case kLook: case kSpeed: return g_section == kSecCoop;
+        case kHdSound: return g_section == kSecSound;
     }
     return false;
 }
@@ -369,9 +381,16 @@ std::string Help() {
             return game_coop::g_mode_setting == 1 ? "The picture's shape. Split screen is on: the picture fills the whole screen whatever is chosen here."
                                                   : "The picture's shape. Automatic is the screen's own; another leaves bars at the sides or above and below.";
         case kSection:
-            if (g_section == 2) return "Sound: HD sound. Left or right goes to the other settings.";
-            return g_section ? "Co-op: two players on this PC. Left or right goes to the other settings."
-                             : "Display: resolution, window, picture shape and frame rate. Left or right goes to the other settings.";
+            switch (g_section) {
+                case kSecSound: return "Sound: HD sound. Left or right goes to the other settings.";
+                case kSecCoop: return "Co-op: two players on this PC. Left or right goes to the other settings.";
+                case kSecPicture: return "Picture: HD textures, texture filtering and sharpness. Left or right goes to the other settings.";
+            }
+            return "Display: resolution, window, picture shape and frame rate. Left or right goes to the other settings.";
+        case kAniso:
+            return "Keeps floors and walls sharp when seen at an angle. 16x is the sharpest; the game's own is how the console drew them.";
+        case kSharpen:
+            return "Sharpens the finished picture, most where it is soft and least at edges, so nothing rings. Off shows it as drawn.";
         case kCoop:
             return "Split screen: two players on this PC, side by side. Player 2 uses the second controller.";
         case kHd: {
@@ -448,6 +467,8 @@ void Step(int row, int dir) {
             if (now && !ReadHd().whole) gpu::texturedumper::StartHdMaker();
             break;
         }
+        case kAniso: s.aniso = kAnisos[wrap(IndexOf(kAnisos, s.aniso), int(std::size(kAnisos)))]; break;
+        case kSharpen: s.sharpen = kSharpens[wrap(IndexOf(kSharpens, s.sharpen), int(std::size(kSharpens)))]; break;
         case kCoop: SetCoop(CoopChoice() == kOff ? kSplit : kOff); break;
         case kSection: g_section = (g_section + dir + kSections) % kSections; break;
         case kHdSound:
@@ -626,7 +647,7 @@ void Build(X86Context& ctx, uint32_t screen) {
     g_page.title = title;
     g_page.prompt = prompt;
     g_page.seconds = false;
-    g_section = g_open_coop ? 1 : 0;
+    g_section = g_open_coop ? kSecCoop : kSecDisplay;
     g_page.screen = screen;
     g_page.slider = slider;
     g_page.words = words;

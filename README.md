@@ -83,7 +83,7 @@ There is no online play: it was tried and taken out again, split screen is the c
 builds and while you play; nothing is downloaded and no game data comes with this folder.
 
 - **HD textures**: the game's textures, HUD and menus upscaled by an AI upscaler (Real-ESRGAN's network, built into
-  the program, on the graphics card). About 2.4 GB. *Options, Display and Co-op, HD textures*.
+  the program, on the graphics card). About 2.4 GB. *Options, Display and Co-op, Picture settings, HD textures*.
 - **HD sound**: most voices and many effects were recorded at 22 kHz or less, so their top end is missing and the
   console's way of playing them adds a faint mirror hiss above it. HD sound makes clean copies of those sounds
   (resampled with a long filter, the missing octave of treble made back from the octave below it) and reads every
@@ -91,6 +91,8 @@ builds and while you play; nothing is downloaded and no game data comes with thi
 
 ## Also in this port
 
+- A sharper picture: 16x texture filtering (floors and walls stay sharp at an angle) and adjustable sharpening of
+  the finished frame. *Options, Display and Co-op, Picture settings* (left or right on the top row).
 - 60 or 120 frames a second at the game's correct speed, widescreen and ultrawide, a resolution list, window modes
   and VSync in the game's own Options menu.
 - Xbox, PlayStation and Switch controllers, and the keyboard: arrows = d-pad, Enter = START, Backspace = BACK,
