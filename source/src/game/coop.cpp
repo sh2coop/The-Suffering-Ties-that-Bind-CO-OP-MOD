@@ -5251,6 +5251,7 @@ X86_FUNC(sub_000153A0) {
     // (the co-op code's own gives, the copies of Player 1's things for Player 2, come through here too: a call from the
     // runtime returns to 0xFFFFFFF0, cpu/dispatch.cpp CallGuest; the game's own return into its code)
     bool ours = kernel::R32(ctx.esp) == 0xFFFFFFF0u;
+    std::string from = ours ? std::string() : game_coop::CallersOf(ctx);  // (who gives it: for the session log)
     __imp__sub_000153A0(ctx, base);
     static bool inside = false;
     if (!inside && !ours && game_coop::g_second && game_coop::g_player && player == game_coop::g_second) {
@@ -5286,8 +5287,103 @@ X86_FUNC(sub_000153A0) {
             if (kernel::R32(list + i * 12 + 4) == item) return int32_t(kernel::R32(list + i * 12 + 8));
         return 0;
     };
-    LOGI("coop: Player 1 is given item %u (class %08X) x%d and has %d; Player 2 %s and has %d", item, cls, int32_t(count), has(player),
-         both ? "is given the same" : "is not (Player 1 only)", has(game_coop::g_second));
+    LOGI("coop: Player 1 is given item %u (class %08X) x%d and has %d; Player 2 %s and has %d (from %s)", item, cls, int32_t(count), has(player),
+         both ? "is given the same" : "is not (Player 1 only)", has(game_coop::g_second), from.c_str());
+}
+
+// for the session log (the Scorpion loop): a Player lets go of a weapon (0x17BC0: this = Player, the weapon object, which hand)
+// and a thing on the ground is picked up (0xECB60: this = its pickup part, the one who picks it up)
+X86_EXTERN_FUNC(__imp__sub_00017BC0);
+X86_FUNC(sub_00017BC0) {
+    uint32_t player = ctx.ecx, weapon = kernel::R32(ctx.esp + 4), hand = kernel::R32(ctx.esp + 8);
+    static int said = 0;
+    if (said < 60 && game_coop::g_player && (player == game_coop::g_player || player == game_coop::g_second)) {
+        said++;
+        LOGI("pickup: Player %d lets go of item %u (hand %u, object %08X), from %s", player == game_coop::g_player ? 1 : 2,
+             weapon && mem::Spans(weapon, 0xE8) ? kernel::R32(weapon + game_coop::kTemplateWord) & 0xFFFF : 0, hand, weapon,
+             game_coop::CallersOf(ctx).c_str());
+    }
+    __imp__sub_00017BC0(ctx, base);
+}
+// ---- the second gun of a pair (the Scorpion loop of 2026-12-01) ---------------------------------------------------
+// A Player takes what he touches through 0x18960 (this = Player; the thing, ?, how many of its weapon he has, how many
+// weapons he carries less one when it pairs with the one in his hand, ?), called once a frame from his Run (0x19100).
+// When that last number is 2 or more his hands are full: 0x18020 lets go of what both hands hold (0x17BC0: the gun
+// falls at his feet with its rounds) before the thing is taken. For the second gun of a pair (a weapon whose property
+// 0x4B names a left-hand one, the Scorpion: he holds one, touches another) that is wrong: 0x15F30 makes the pair only
+// when he still has the first, so with the first let go he takes the second as a single gun, and the first now lies at
+// his feet as "the other one of a pair". The next frame the same: the two guns change places every frame, each time
+// with the pick-up sound, his 160 rounds, the weapon drawing again (Equip, state 24) and Player 2's copy, until a
+// change of form ends it. In third person the Item Pickup state (25) that a take begins holds the next frame's take
+// back; in first person it does not begin, so nothing does (run scorpion16: alone, no co-op, first person: the loop;
+// scorpion17: third person, no loop). Found in the owner's session of 2026-12-01 (03b, the two Scorpion boxes by the
+// light at 222 28 184, walked onto in first person).
+// So: when the thing is that second gun of a pair, his hands are left as they are and he gets the pair, as he does in
+// third person. S2_PAIR_DROP=1 is the game's own way (tests).
+namespace game_coop {
+// the weapon a thing on the ground gives: a gun's own template, or what an Ammo Box holds (its property 0x40)
+uint32_t WeaponOfThing(X86Context& ctx, uint32_t thing) {
+    if (!thing || !mem::Spans(thing, 0xF0)) return 0xFFFFFFFF;
+    uint32_t cls = ClassOf(thing);
+    if (cls == 0x9710D816) return kernel::R32(thing + kTemplateWord) & 0xFFFF;
+    if (cls != 0x202383E5) return 0xFFFFFFFF;
+    uint32_t bag = kernel::R32(thing + 0xEC);
+    if (!bag || !mem::Spans(bag, 4) || !mem::Spans(kernel::R32(bag), 12)) return 0xFFFFFFFF;
+    uint32_t ecx = ctx.ecx, eax = ctx.eax;
+    ctx.ecx = bag;
+    uint32_t at = kernel::CallGuest(ctx, kernel::R32(kernel::R32(bag) + 8), {0x40, 0xFFFFFFFFu});
+    ctx.ecx = ecx, ctx.eax = eax;
+    return at && mem::Spans(at, 4) ? kernel::R32(at) : 0xFFFFFFFF;
+}
+// a template's property (its class object's getter, as the game's code asks: 0x113E0 then [+4] method +8), or -1
+int32_t TemplateProperty(X86Context& ctx, uint32_t item, uint32_t property) {
+    if (item == 0xFFFFFFFF || item == 0xFFFF) return -1;
+    uint32_t ecx = ctx.ecx, eax = ctx.eax;
+    ctx.ecx = kernel::R32(0x384BA4);
+    uint32_t entry = kernel::CallGuest(ctx, 0x113E0, {item});
+    int32_t value = -1;
+    uint32_t props = entry && mem::Spans(entry, 8) ? kernel::R32(entry + 4) : 0;
+    if (props && mem::Spans(props, 4) && mem::Spans(kernel::R32(props), 12)) {
+        ctx.ecx = props;
+        uint32_t at = kernel::CallGuest(ctx, kernel::R32(kernel::R32(props) + 8), {property, 0xFFFFFFFFu});
+        if (at && mem::Spans(at, 4)) value = int32_t(kernel::R32(at));
+    }
+    ctx.ecx = ecx, ctx.eax = eax;
+    return value;
+}
+}  // namespace game_coop
+X86_EXTERN_FUNC(__imp__sub_00018960);
+X86_FUNC(sub_00018960) {
+    using namespace game_coop;
+    static const bool game_way = std::getenv("S2_PAIR_DROP") != nullptr;
+    uint32_t player = ctx.ecx, thing = kernel::R32(ctx.esp + 4), has = kernel::R32(ctx.esp + 12), carries = kernel::R32(ctx.esp + 16);
+    if (!game_way && has == 1 && int32_t(carries) >= 2 && player && mem::Spans(player, 0x850)) {
+        uint32_t table = kernel::R32(0x384BA8) ? kernel::R32(kernel::R32(0x384BA8) + 0x0C) : 0;
+        uint32_t right_h = kernel::R16(player + 0x3AC), left_h = kernel::R16(player + 0x3AE);
+        uint32_t right = table && right_h ? kernel::R32(table + right_h * 6) : 0, left = table && left_h ? kernel::R32(table + left_h * 6) : 0;
+        uint32_t held = right && mem::Spans(right, 0xE8) ? kernel::R32(right + kTemplateWord) & 0xFFFF : 0xFFFF;
+        uint32_t item = WeaponOfThing(ctx, thing);
+        if (!left && held != 0xFFFF && item == held && TemplateProperty(ctx, item, 0x4B) != -1) {
+            kernel::W32(ctx.esp + 16, 1);  // (his hands are not full: the second gun goes into the other one)
+            static int said = 0;
+            if (said < 6) said++, LOGI("pickup: Player %d takes the second gun of a pair (item %u) with the first in his hand: his hands keep what they hold (the game let go of the first and the two changed places every frame)",
+                                      player == g_second ? 2 : 1, item);
+        }
+    }
+    __imp__sub_00018960(ctx, base);
+}
+X86_EXTERN_FUNC(__imp__sub_000ECB60);
+X86_FUNC(sub_000ECB60) {
+    uint32_t part = ctx.ecx, by = kernel::R32(ctx.esp + 4);
+    uint32_t object = part && mem::Spans(part, 8) ? kernel::R32(part + 4) : 0;
+    static int said = 0;
+    if (said < 60 && by && (by == game_coop::g_player_object || by == game_coop::g_second_object)) {
+        said++;
+        LOGI("pickup: object %08X (class %08X, item %u, flags %08X) is picked up by %08X%s, from %s", object, game_coop::ClassOf(object),
+             object && mem::Spans(object, 0xE8) ? kernel::R32(object + game_coop::kTemplateWord) & 0xFFFF : 0, object ? kernel::R32(object + 8) : 0, by,
+             by == game_coop::g_player_object ? " (Player 1)" : by == game_coop::g_second_object ? " (Player 2)" : "", game_coop::CallersOf(ctx).c_str());
+    }
+    __imp__sub_000ECB60(ctx, base);
 }
 
 // ---- who hurts whom ----------------------------------------------------------------------------------------------

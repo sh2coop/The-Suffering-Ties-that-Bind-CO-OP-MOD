@@ -1,0 +1,5 @@
+# Player 2 walks about and fires meanwhile
+44 LS 1.5
+46 RSR 0.6
+47 RT 1
+49 LSD 1.5

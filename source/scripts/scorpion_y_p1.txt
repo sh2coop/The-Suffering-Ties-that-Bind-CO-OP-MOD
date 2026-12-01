@@ -1,0 +1,13 @@
+# the Scorpion loop of 2026-12-01: load the newest save (03b), stand where the owner stood, press Y twice as he did
+20 START
+21.5 DOWN
+22.3 DOWN
+23.5 A
+27 A
+29 LEFT
+30.5 A
+54 UP 0.1
+55.5 Y 0.13
+56.5 Y 0.13
+57.5 Y 0.13
+58.3 Y 0.56

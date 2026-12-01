@@ -1,0 +1,23 @@
+# in a level: pause, Load Game, the first save in the list, Yes
+20 START
+21.5 DOWN
+22.3 DOWN
+23.5 A
+27 A
+29 LEFT
+30.5 A
+48 UP 0.1
+50 Y 0.13
+51.5 Y 0.13
+# the owner's play from 214.9 to 217.5 s of his log, 160.95 s earlier
+54.001 Y 0.133
+54.335 LSR 0.312
+54.647 LSD+LSR 0.167
+54.814 Y+LSD+LSR 0.050
+54.864 Y 0.478
+55.342 Y+LS+LSL 0.033
+55.375 LS+LSL 0.200
+55.575 LS 0.376
+55.951 LS+RSR 0.182
+56.133 LS+LSR+RSR 0.384
+58.5 RT 1.2

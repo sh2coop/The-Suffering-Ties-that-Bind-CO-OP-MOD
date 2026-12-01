@@ -1,6 +1,5 @@
-# use the gun the test put Player 1 at: X, then fire and turn
-40 X 0.4
-42 X 0.4
-45 RT 2
-48 RSR 1
-50 RT 2
+# get on what the test put Player 1 at, fire, turn, fire
+40 X 0.3
+44 RT 2
+47 RSR 1
+49 RT 3
