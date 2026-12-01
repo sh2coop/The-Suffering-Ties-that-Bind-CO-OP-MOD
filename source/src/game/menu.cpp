@@ -91,13 +91,14 @@ constexpr uint32_t kHidden = 2, kIdle = 4, kHighlighted = 5;
 // The rows. The page shows one section at a time (the first row chooses it: Display, or Co-op), so that it is
 // never crowded: a section has at most five rows under its heading, 20 apart. Player 2's own page (he opened it
 // from his pause menu) has his three rows and nothing else.
-enum Row { kSection, kResolution, kWindow, kShape, kRate, kVsync, kHd, kAniso, kSharpen, kCoop, kChar1, kChar2, kLook1, kLook, kSpeed, kHdSound, kRows };
+enum Row { kSection, kResolution, kWindow, kShape, kRate, kVsync, kHd, kAniso, kSharpen, kClarity, kCoop, kChar1, kChar2, kLook1, kLook, kSpeed, kHdSound, kRows };
 // Picture: HD textures, texture filtering and sharpness (2026-12-01)
 enum Section { kSecDisplay, kSecPicture, kSecCoop, kSecSound, kSections };
 int g_section = kSecDisplay;
 constexpr const char* kSectionNames[kSections] = {"Display", "Picture", "Co-op", "Sound"};
 constexpr uint32_t kAnisos[] = {0, 2, 4, 8, 16};      // texture_filtering
-constexpr uint32_t kSharpens[] = {0, 25, 50, 75, 100};  // sharpen, percent
+constexpr uint32_t kSharpens[] = {0, 20, 40, 60, 80, 100};  // sharpen, percent
+constexpr uint32_t kClarities[] = {0, 25, 50, 75, 100};      // clarity, percent
 enum Coop { kOff, kSplit, kCoops };
 
 struct Page {
@@ -324,6 +325,10 @@ std::string Value(int row) {
             if (!s.sharpen) return "Off";
             std::snprintf(out, sizeof out, "%u%%", s.sharpen);
             return out;
+        case kClarity:
+            if (!s.clarity) return "Off";
+            std::snprintf(out, sizeof out, "%u%%", s.clarity);
+            return out;
         case kCoop: return kCoopNames[CoopChoice()];
         case kSection: return kSectionNames[std::clamp(g_section, 0, kSections - 1)];
         case kHdSound: {
@@ -346,7 +351,7 @@ std::string Value(int row) {
     return "";
 }
 
-constexpr const char* kLabels[kRows] = {"Settings", "Resolution", "Window mode", "Picture shape", "Frame rate", "VSync", "HD textures", "Texture filtering", "Sharpness", "Co-op", "Player 1 character", "Player 2 character", "Player 1 look", "Player 2 look", "Player 2 look speed", "HD sound"};
+constexpr const char* kLabels[kRows] = {"Settings", "Resolution", "Window mode", "Picture shape", "Frame rate", "VSync", "HD textures", "Texture filtering", "Sharpness", "Clarity", "Co-op", "Player 1 character", "Player 2 character", "Player 1 look", "Player 2 look", "Player 2 look speed", "HD sound"};
 
 // What is on the page now: Player 2's own page, his three rows; otherwise the section's rows under the row that
 // chooses the section.
@@ -356,7 +361,7 @@ bool Visible(int row) {
     switch (row) {
         case kSection: return true;
         case kResolution: case kWindow: case kShape: case kRate: case kVsync: return g_section == kSecDisplay;
-        case kHd: case kAniso: case kSharpen: return g_section == kSecPicture;
+        case kHd: case kAniso: case kSharpen: case kClarity: return g_section == kSecPicture;
         case kCoop: case kChar1: case kChar2: case kLook1: case kLook: case kSpeed: return g_section == kSecCoop;
         case kHdSound: return g_section == kSecSound;
     }
@@ -384,11 +389,13 @@ std::string Help() {
             switch (g_section) {
                 case kSecSound: return "Sound: HD sound. Left or right goes to the other settings.";
                 case kSecCoop: return "Co-op: two players on this PC. Left or right goes to the other settings.";
-                case kSecPicture: return "Picture: HD textures, texture filtering and sharpness. Left or right goes to the other settings.";
+                case kSecPicture: return "Picture: HD textures, texture filtering, sharpness and clarity. Left or right goes to the other settings.";
             }
             return "Display: resolution, window, picture shape and frame rate. Left or right goes to the other settings.";
         case kAniso:
             return "Keeps floors and walls sharp when seen at an angle. 16x is the sharpest; the game's own is how the console drew them.";
+        case kClarity:
+            return "Brings out folds, bumps and grain: each spot is set a little apart from its surroundings. The darkest and brightest parts stay as they are.";
         case kSharpen:
             return "Sharpens the finished picture, most where it is soft and least at edges, so nothing rings. Off shows it as drawn.";
         case kCoop:
@@ -468,6 +475,7 @@ void Step(int row, int dir) {
             break;
         }
         case kAniso: s.aniso = kAnisos[wrap(IndexOf(kAnisos, s.aniso), int(std::size(kAnisos)))]; break;
+        case kClarity: s.clarity = kClarities[wrap(IndexOf(kClarities, s.clarity), int(std::size(kClarities)))]; break;
         case kSharpen: s.sharpen = kSharpens[wrap(IndexOf(kSharpens, s.sharpen), int(std::size(kSharpens)))]; break;
         case kCoop: SetCoop(CoopChoice() == kOff ? kSplit : kOff); break;
         case kSection: g_section = (g_section + dir + kSections) % kSections; break;

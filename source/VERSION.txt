@@ -1,1 +1,1 @@
-85 2026-12-01 A sharper picture: 16x texture filtering by default, the frame averaged when it is shrunk to the screen, and sharpening; a Picture section in Options (HD textures, Texture filtering, Sharpness)
+86 2026-12-01 Clarity: a new setting in Options, Picture settings (50% by default) that brings out folds, bumps and grain; Sharpness is 40% by default

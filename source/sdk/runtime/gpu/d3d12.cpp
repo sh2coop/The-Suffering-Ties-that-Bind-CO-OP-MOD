@@ -148,6 +148,21 @@ float4 psmain(O i) : SV_Target {
         float3 w = amp * (-1.0 / lerp(8.0, 5.0, saturate(more.x)));
         c.rgb = saturate((c.rgb + (a + b + d + e) * w) / (1 + 4 * w));
     }
+    if (more.y > 0) {
+        // clarity: the brightness of the pixel against its wider surroundings (two rings, 8 and 20 shown pixels out)
+        // is pushed apart, which gives surfaces depth; dark and bright ends are left alone
+        const float3 kLuma = float3(0.299, 0.587, 0.114);
+        float l = dot(c.rgb, kLuma), around = 0;
+        [unroll] for (int k = 0; k < 12; k++) {
+            float ang = k * 0.5235988 + (k >= 6 ? 0.2617994 : 0);
+            float r = k < 6 ? 8.0 : 20.0;
+            around += dot(img.SampleLevel(ls, i.uv + px * r * float2(cos(ang), sin(ang)), 0).rgb, kLuma);
+        }
+        around /= 12;
+        float keep = saturate(l * 6) * saturate((1 - l) * 3);
+        float lift = clamp((l - around) * more.y * keep, -0.15, 0.15);
+        c.rgb = saturate(c.rgb * (l + lift) / max(l, 1e-4));
+    }
     c.rgb *= opts.w;
     if (opts.x > 0) c.rgb = float3(lut.Sample(ps, float2(c.r, 0.5)).r, lut.Sample(ps, float2(c.g, 0.5)).g, lut.Sample(ps, float2(c.b, 0.5)).b);
     return float4(c.rgb, opts.y > 0 ? c.a : 1);
@@ -438,6 +453,7 @@ struct BlitOptions {
     float mul = 1;            // colour scale
     DXGI_FORMAT rtv = kBgra;  // the target's format
     float sharpen = 0;        // [local change, The Suffering: Ties That Bind] 0 to 1, the finished frame's (BlitFrame)
+    float clarity = 0;        // [local change, The Suffering: Ties That Bind] the finished frame's local contrast (BlitFrame)
     bool over = false;        // premultiplied over the target, which keeps its alpha
 };
 
@@ -1543,7 +1559,7 @@ void D3D12Backend::Blit(ID3D12Resource* src, DXGI_FORMAT fmt, const float uvrect
     Alloc cb = Upload(256, 256);
     float c[12] = {uvrect[0], uvrect[1], uvrect[2], uvrect[3],
                    o.gamma ? 1.0f : 0.0f, o.alpha ? 1.0f : 0.0f, float(o.taps), o.mul,
-                   o.sharpen, 0, 0, 0};
+                   o.sharpen, o.clarity, 0, 0};
     std::memcpy(cb.cpu, c, sizeof(c));
     DrawFullScreen(EnsureBlitPipeline(o.rtv, o.over), cb.gpu, slot, si);
 }
@@ -2273,6 +2289,9 @@ D3D12_SAMPLER_DESC StageSampler(const State& s, int i, const DrawTextures& stage
     sd.AddressV = addr(t[kTssAddressV]);
     sd.AddressW = Address(t[kTssAddressW]);
     sd.MipLODBias = Bits(t[kTssMipLodBias]);
+    // [local change, The Suffering: Ties That Bind] tests: S2_LOD_BIAS is added to every mipmapped stage's bias
+    static const float test_bias = std::getenv("S2_LOD_BIAS") ? float(std::atof(std::getenv("S2_LOD_BIAS"))) : 0.0f;
+    if (mip) sd.MipLODBias += test_bias;
     sd.MinLOD = float(t[kTssMaxMipLevel]);
     sd.MaxLOD = mip ? D3D12_FLOAT32_MAX : sd.MinLOD;
     Color(t[kTssBorderColor], sd.BorderColor);
@@ -3568,7 +3587,9 @@ void D3D12Backend::BlitFrame(Target& t, D3D12_CPU_DESCRIPTOR_HANDLE rh) {
     // skipped rows and shimmered), then sharpened by the player's setting.
     uint32_t taps = uint32_t(std::clamp(std::ceil(std::max(float(t.w) / vw, float(t.h) / vh) - 0.01f), 1.0f, 4.0f));
     float sharpen = float(std::min<uint32_t>(app::Get().sharpen, 100)) / 100.0f;
-    Blit(t.res.Get(), t.fmt, uv, {.gamma = gamma_, .taps = taps, .mul = std::clamp(g_fade.load(), 0.0f, 1.0f), .sharpen = sharpen});
+    // clarity: the setting's 100 is the shader's 1.6 (50, the default, is 0.8)
+    float clarity = float(std::min<uint32_t>(app::Get().clarity, 100)) * 0.016f;
+    Blit(t.res.Get(), t.fmt, uv, {.gamma = gamma_, .taps = taps, .mul = std::clamp(g_fade.load(), 0.0f, 1.0f), .sharpen = sharpen, .clarity = clarity});
     // split screen: each half's full-screen passes leave the same edge where the halves meet as at the frame's edge
     // (a row not drawn, blurs that sample past their half, left over from the frame before): two rows each side of
     // the middle are covered by a dark bar, as a split screen divides its views

@@ -1,5 +1,6 @@
 # Options, Display and Co-op: the section row, the Display section (5 rows), then the Picture section: HD textures,
-# Texture filtering, Sharpness (one step right and back). Marks at 42.5, 45, 48.5, 52 s (S2_TEST_MARK_AT).
+# Texture filtering, Sharpness (one step right and back), Clarity (one step right and back).
+# Marks at 42.5, 45, 48.5, 52, 56 s (S2_TEST_MARK_AT).
 28 RIGHT
 29.5 RIGHT
 31 A
@@ -13,3 +14,6 @@
 49.5 DOWN
 50.5 RIGHT
 53 LEFT
+54 DOWN
+55 RIGHT
+57 LEFT

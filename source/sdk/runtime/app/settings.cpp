@@ -53,7 +53,8 @@ void Load() {
     // [local change, The Suffering: Ties That Bind] see Settings::aniso
     if (uint32_t old = t["anisotropic_filtering"].value_or(0u); old) s.aniso = old;
     s.aniso = std::min(t["texture_filtering"].value_or(s.aniso), 16u);
-    s.sharpen = std::min(t["sharpen"].value_or(s.sharpen), 100u);
+    s.sharpen = std::min(t["sharpness"].value_or(s.sharpen), 100u);
+    s.clarity = std::min(t["clarity"].value_or(s.clarity), 100u);
     s.custom_textures = t["custom_textures"].value_or(s.custom_textures);
     s.dump_textures = t["dump_textures"].value_or(s.dump_textures);
     s.texture_dump_format = std::min(t["texture_dump_format"].value_or(s.texture_dump_format), 1u);
@@ -77,7 +78,8 @@ toml::table Table() {
                   {"fps_cap", int64_t(s.fps_cap)},
                   {"vsync", s.vsync},
                   {"texture_filtering", int64_t(s.aniso)},
-                  {"sharpen", int64_t(s.sharpen)},
+                  {"sharpness", int64_t(s.sharpen)},
+                  {"clarity", int64_t(s.clarity)},
                   {"custom_textures", s.custom_textures},
                   {"dump_textures", s.dump_textures},
                   {"texture_dump_format", int64_t(s.texture_dump_format)},

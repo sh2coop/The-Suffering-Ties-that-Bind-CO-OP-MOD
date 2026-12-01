@@ -28,8 +28,12 @@ struct Settings {
     // anisotropic_filtering was saved as 0 by every earlier version, so it is only read when above 0); 0 as the game asks
     uint32_t aniso = 16;
     // [local change, The Suffering: Ties That Bind] sharpening of the finished frame as it is shown, 0 to 100 (d3d12.cpp
-    // BlitFrame, contrast adaptive)
-    uint32_t sharpen = 50;
+    // BlitFrame, contrast adaptive); settings key sharpness (version 85 saved "sharpen" = 50 for everyone, its
+    // default then: not read, so the new default reaches every player)
+    uint32_t sharpen = 40;
+    // [local change, The Suffering: Ties That Bind] local contrast of the finished frame, 0 to 100 (d3d12.cpp
+    // BlitFrame; 50 is the "medium" the owner chose on 2026-12-01)
+    uint32_t clarity = 50;
     bool custom_textures = true;     // images in textures\replacement\ beside the exe replace the game's
     bool dump_textures = false;      // each texture once into textures\dumps\ beside the exe
     uint32_t texture_dump_format = 0;  // 0 PNG, 1 DDS

@@ -64,7 +64,8 @@ HD TEXTURES
   2x or 4x. Said No at first? Switch it on there, or double-click Build Recomp again.
   The videos (the intro logos, the main menu's background, the pre-rendered scenes) stay as they are.
   Picture settings also has Texture filtering (16x by default: floors and walls stay sharp at an
-  angle) and Sharpness (Off to 100%, 50% by default).
+  angle), Sharpness (Off to 100%, 40% by default) and Clarity (Off to 100%, 50% by default: folds,
+  bumps and grain stand out).
 
 HD SOUND
 
