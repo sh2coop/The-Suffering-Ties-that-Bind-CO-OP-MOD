@@ -1,1 +1,1 @@
-92 2026-12-04 A new main menu: the owner's own background (the sign now says CO-OP, made on your PC from the game's own menu picture; its red streaks and fire still play over it), every entry lit, the selected one in a breathing green with smoke round it, and new menu music (a calm piece from the game's own music)
+93 2026-12-04 The main menu: the green bubbles over the selected entry are gone. The selected entry keeps its green and the smoke close round its words.

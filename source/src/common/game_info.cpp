@@ -20,9 +20,8 @@ namespace game_skins {  // each player's character (src/game/skins.cpp)
 extern uint32_t g_p1_body, g_p2_body;
 void Install();
 }
-namespace game_menuart { void Install(); }
+namespace game_menuart { void Install(); }  // the main menu's background (src/game/menuart.cpp)
 namespace game_menumusic { void Install(); }  // the main menu's music: "calm 02" (src/game/menumusic.cpp)
-namespace game_menuglow { void Ui(); }  // the main menu's selected entry: green smoke (src/game/menuglow.cpp)  // the main menu's background (src/game/menuart.cpp)
 namespace game_watchdog { void Init(); }  // freeze report (src/game/watchdog.cpp)
 namespace game_record { void Init(); }    // the session record: clock, load, window, controllers (src/game/record.cpp)
 namespace game_detail { void Init(); }    // the detail record: every frame, every object, pictures (src/game/detail.cpp)
@@ -48,11 +47,8 @@ static void GameInit() {
     game_menumusic::Install();  // (after skins: it asks skins for the files that are not its own)
 }
 
-// ImGui drawing each frame: co-op's marks, the main menu's smoke
-static void GameUi(double fps) {
-    game_coop::Ui(fps);
-    game_menuglow::Ui();
-}
+// ImGui drawing each frame: co-op's marks
+static void GameUi(double fps) { game_coop::Ui(fps); }
 
 // the game window is up, before boot: the overlay's fonts, which the renderer builds with its first frame
 static void GameWindow(void*) { game_coop::Fonts(); }
