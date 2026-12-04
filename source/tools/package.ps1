@@ -42,6 +42,10 @@ if ($LASTEXITCODE -ge 8) { throw "copying the compiler folder failed" }
 foreach ($d in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") { Copy-Item (Join-Path $crt.FullName $d) "$files\compiler" }
 $sdk = (Get-Content "$rel\sdk_dir.txt" -ErrorAction SilentlyContinue | Select-Object -First 1)
 if ($sdk -and (Test-Path "$sdk\THIRD_PARTY.txt")) { Copy-Item "$sdk\THIRD_PARTY.txt" $files }
+# the main menu's background (src\game\menuart.cpp): its difference from the menu movie's still, no game pixels
+New-Item -ItemType Directory -Force "$files\textures\menu" | Out-Null
+Copy-Item (Join-Path $proj "mod\menu\main_menu_difference.png") "$files\textures\menu"
+
 
 # the launcher, with the icon
 $tmp = Join-Path $rel "launcher_build"
@@ -138,7 +142,8 @@ HD TEXTURES
   and show up as they are done. About 4 minutes on a fast graphics card, about 2.4 GB on the drive.
   In the game: Options, Display and Co-op, HD textures: Off, Automatic (2x up to 1080p, 4x above),
   2x or 4x. Said No at first? Switch it on there, or double-click Build Recomp again.
-  The videos (the intro logos, the main menu's background, the pre-rendered scenes) stay as they are.
+  The videos (the intro logos, the pre-rendered scenes) stay as they are. The main menu's background has the
+  mod's own picture (the sign with CO-OP on it), made on your PC from the game's own menu picture.
 
 HD SOUND
 

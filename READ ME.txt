@@ -61,7 +61,8 @@ HD TEXTURES
   and show up as they are done. About 4 minutes on a fast graphics card, about 2.4 GB on the drive.
   In the game: Options, Display and Co-op, HD textures: Off, Automatic (2x up to 1080p, 4x above),
   2x or 4x. Said No at first? Switch it on there, or double-click Build Recomp again.
-  The videos (the intro logos, the main menu's background, the pre-rendered scenes) stay as they are.
+  The videos (the intro logos, the pre-rendered scenes) stay as they are. The main menu's background has the
+  mod's own picture (the sign with CO-OP on it), made on your PC from the game's own menu picture.
 
 HD SOUND
 

@@ -993,6 +993,24 @@ X86_FUNC(sub_00157A60) {
         uint32_t ecx = ctx.ecx;
         game_menu::HideSignIn(ctx, menu);
         ctx.ecx = ecx;
+        static int probe = 0;
+        if (std::getenv("S2_MENU_ENTRIES") && probe++ == 120) {
+            for (uint32_t i = 0; i < 11; i++) {
+                uint32_t e = kernel::R32(menu + 0xC4 + i * 4);
+                if (!e || !mem::Spans(e, 0xC0)) { LOGI("menu entries: %u: %08X", i, e); continue; }
+                std::string s;
+                uint32_t at = kernel::R32(e + 0x68), n = kernel::R32(e + 0x6C);
+                for (uint32_t k = 0; at && n < 40 && k < n && mem::IsCommitted(at + k * 2 + 2); k++) s += char(kernel::R16(at + k * 2) & 0x7F);
+                LOGI("menu entries: %u: %08X methods %08X state %u box %.0f %.0f %.0f x %.0f parent %08X children %u alpha %.2f '%s'", i, e, kernel::R32(e),
+                     kernel::R32(e + 0x24), game_menu::ReadF(e + 0x38), game_menu::ReadF(e + 0x3C), game_menu::ReadF(e + 0x40), game_menu::ReadF(e + 0x44),
+                     kernel::R32(e + 0x64), kernel::R32(e + 0x58), game_menu::ReadF(e + 0x14), s.c_str());
+            }
+            uint32_t children = kernel::R32(menu + 0x50), count = kernel::R32(menu + 0x58);
+            for (uint32_t i = 0; children && i < count && i < 64; i++) {
+                uint32_t w = kernel::R32(children + i * 4);
+                LOGI("menu entries: child %u: %08X methods %08X state %u", i, w, w ? kernel::R32(w) : 0, w ? kernel::R32(w + 0x24) : 0);
+            }
+        }
     }
 }
 // the pause screen's work each frame (this): its action 6 is done as the main menu's is, with the switch on for it

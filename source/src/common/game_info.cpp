@@ -20,6 +20,9 @@ namespace game_skins {  // each player's character (src/game/skins.cpp)
 extern uint32_t g_p1_body, g_p2_body;
 void Install();
 }
+namespace game_menuart { void Install(); }
+namespace game_menumusic { void Install(); }  // the main menu's music: "calm 02" (src/game/menumusic.cpp)
+namespace game_menuglow { void Ui(); }  // the main menu's selected entry: green smoke (src/game/menuglow.cpp)  // the main menu's background (src/game/menuart.cpp)
 namespace game_watchdog { void Init(); }  // freeze report (src/game/watchdog.cpp)
 namespace game_record { void Init(); }    // the session record: clock, load, window, controllers (src/game/record.cpp)
 namespace game_detail { void Init(); }    // the detail record: every frame, every object, pictures (src/game/detail.cpp)
@@ -41,6 +44,14 @@ static void GameInit() {
     game_record::Init();
     game_hdsound::Apply();
     game_skins::Install();
+    game_menuart::Install();
+    game_menumusic::Install();  // (after skins: it asks skins for the files that are not its own)
+}
+
+// ImGui drawing each frame: co-op's marks, the main menu's smoke
+static void GameUi(double fps) {
+    game_coop::Ui(fps);
+    game_menuglow::Ui();
 }
 
 // the game window is up, before boot: the overlay's fonts, which the renderer builds with its first frame
@@ -76,7 +87,7 @@ const app::GameInfo app::kGame = {
     .loaded = game_diag::Loaded,                    // image in memory, before its entry point runs
     .window = GameWindow,                 // the game window is up
     .message = nullptr,                   // window messages first; true takes one
-    .ui = game_coop::Ui,                  // ImGui drawing each frame: the arrow above the partner's head, Player 2's ammunition
+    .ui = GameUi,                         // ImGui drawing each frame: the arrow above the partner's head, Player 2's ammunition, the menu's smoke
     .pad = game_pad::Hook,                       // changes a polled pad
     .rumble = nullptr,                    // changes a rumble before it is set
 };

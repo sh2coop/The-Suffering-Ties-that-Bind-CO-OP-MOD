@@ -41,6 +41,10 @@ uint32_t TotalSize(const TextureDesc& d);
 void DecodeLevel(const TextureDesc& d, uint32_t level, uint32_t face, const uint8_t* guest, const uint32_t* palette,
                  std::vector<uint8_t>& out, uint32_t& row_pitch);
 
+// [local change, The Suffering: Ties That Bind] each movie picture once decoded (BGRA rows of w pixels, the
+// picture in the top left): the game may change it (src/game/menuart.cpp, the main menu's background)
+extern void (*g_movie_picture)(uint8_t* bgra, uint32_t w, uint32_t h);
+
 // [local change, The Suffering: Ties That Bind] A surface's format and size in one number (never 0): what the title
 // is locking, for a read-back to know whether it is still the surface the render target was made for (Backend::Sync)
 inline uint32_t SurfaceKey(uint32_t format, uint32_t width, uint32_t height) {

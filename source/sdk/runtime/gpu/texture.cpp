@@ -326,6 +326,8 @@ uint32_t FaceSize(const TextureDesc& d) { return (LevelOffset(d, d.levels) + 127
 
 uint32_t TotalSize(const TextureDesc& d) { return d.cube ? FaceSize(d) * 6 : LevelOffset(d, d.levels); }
 
+void (*g_movie_picture)(uint8_t* bgra, uint32_t w, uint32_t h) = nullptr;  // [local change] texture.h
+
 void DecodeLevel(const TextureDesc& d, uint32_t level, uint32_t face, const uint8_t* guest, const uint32_t* palette,
                  std::vector<uint8_t>& out, uint32_t& row_pitch) {
     const FormatInfo& f = Format(d.format);
@@ -372,6 +374,7 @@ void DecodeLevel(const TextureDesc& d, uint32_t level, uint32_t face, const uint
                     o[3] = 255;
                 }
             }
+        if (g_movie_picture) g_movie_picture(out.data(), w, h);  // [local change] texture.h
         return;
     }
     if (d.linear) {
