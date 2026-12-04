@@ -69,7 +69,7 @@ uint64_t Count() { return g_count.load(); }
 }  // namespace game_frames
 namespace game_view { void Frame(X86Context& ctx); }
 namespace game_coop { void Frame(X86Context& ctx); }
-namespace game_measure { void Frame(); }
+namespace game_measure { void Frame(); void Objects(); void Scan(); }
 namespace game_skins { void Frame(X86Context& ctx); }
 HLE_STDCALL(D3DDevice_InsertCallback, 3) {
     game_frames::g_count++;
@@ -77,6 +77,8 @@ HLE_STDCALL(D3DDevice_InsertCallback, 3) {
     game_coop::Frame(ctx);  // co-op (coop.cpp)
     game_skins::Frame(ctx);  // each player's character: Torque or Blackmore (skins.cpp)
     game_measure::Frame();  // tests: Player 1's place over time (measure.cpp)
+    game_measure::Objects();  // tests: every object by game time (measure.cpp)
+    game_measure::Scan();  // tests: the game's frame counters, anywhere in its memory (measure.cpp)
     return 0;
 }
 

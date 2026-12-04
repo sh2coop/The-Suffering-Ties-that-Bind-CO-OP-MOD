@@ -16,7 +16,8 @@ param(
     [string]$Only = "",
     [switch]$Refresh,
     [int]$Width = 1280,
-    [int]$Height = 720
+    [int]$Height = 720,
+    [int]$FpsCap = 60   # the frame-rate cap of every case
 )
 $proj = Split-Path -Parent $PSScriptRoot
 $rel = Join-Path $proj "out\build\release"
@@ -44,7 +45,7 @@ if (-not (Test-Path (Join-Path $hunt "shader_cache"))) { Copy-Item (Join-Path $r
 Set-Content (Join-Path $hunt "pad_script.txt") ""
 Set-Content (Join-Path $hunt "pad_script2.txt") ""
 Set-Content (Join-Path $hunt "cmd") ""
-Set-Content (Join-Path $hunt "settings.toml") @("display_mode = 'windowed'", "width = $Width", "height = $Height", "vsync = false", "fps_cap = 60")
+Set-Content (Join-Path $hunt "settings.toml") @("display_mode = 'windowed'", "width = $Width", "height = $Height", "vsync = false", "fps_cap = $FpsCap")
 $logdir = Join-Path $hunt "logs"
 New-Item -ItemType Directory -Force $logdir | Out-Null
 

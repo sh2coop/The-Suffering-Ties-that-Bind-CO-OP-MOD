@@ -18,6 +18,7 @@ param(
     [int]$Width = 1920,
     [int]$Height = 800,
     [string]$OnlySave = "23D3CB02DF04",   # the one save each copy's tree keeps (a copied tree has new folder times, and "the newest save" is another one there); empty: all
+    [int]$FpsCap = 60,   # the frame-rate cap of every copy
     [switch]$Refresh
 )
 $proj = Split-Path -Parent $PSScriptRoot
@@ -61,7 +62,7 @@ for ($i = 2; $i -le $Copies + 1; $i++) {
 if ($Script -ne "") { Copy-Item $Script (Join-Path $hunt "pad_script.txt") -Force } else { Set-Content (Join-Path $hunt "pad_script.txt") "" }
 if ($Script2 -ne "") { Copy-Item $Script2 (Join-Path $hunt "pad_script2.txt") -Force } else { Set-Content (Join-Path $hunt "pad_script2.txt") "" }
 Set-Content (Join-Path $hunt "cmd") ""
-Set-Content (Join-Path $hunt "settings.toml") @("display_mode = 'windowed'", "width = $Width", "height = $Height", "vsync = false", "fps_cap = 60")
+Set-Content (Join-Path $hunt "settings.toml") @("display_mode = 'windowed'", "width = $Width", "height = $Height", "vsync = false", "fps_cap = $FpsCap")
 $logdir = Join-Path $hunt "logs"
 New-Item -ItemType Directory -Force $logdir | Out-Null
 $logsBefore = @(Get-ChildItem $logdir -File -Filter "*.log" -ErrorAction SilentlyContinue | ForEach-Object Name)

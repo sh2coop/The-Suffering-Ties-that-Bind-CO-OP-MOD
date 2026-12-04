@@ -45,6 +45,9 @@ namespace game_view {
 void SetSplit(bool on);  // view.cpp
 float Aspect();          // width / height of the picture the frame is shown in
 }
+namespace game_framerate {
+uint64_t Count60();  // framerate.cpp: sixty a second of the game's time
+}
 namespace game_detail {  // detail.cpp: the record of every frame and object
 bool On();
 void Line(const char* fmt, ...);
@@ -96,6 +99,11 @@ std::map<uint32_t, Seen> g_methods;
 uint64_t g_frames = 0;
 
 }  // namespace
+
+// Sixty a second of the game's time (framerate.cpp), for the waits below that were counted in frames: at 120 frames a
+// second a count of frames comes round twice as fast (the frame-rate work, 2026-12-04). g_frames stays the count of
+// frames shown, for the record, the tests and the once-a-frame work.
+uint64_t Ticks60() { return game_framerate::Count60(); }
 
 std::map<uint32_t, uint32_t> g_class_of;  // trace: class object -> class id
 uint32_t g_running = 0;  // the Player whose once-a-frame method is running now (0: none)
@@ -818,7 +826,7 @@ void Arm(X86Context& ctx) {
     kernel::W32(g_second + 0xB8, g_hints_after);
     // (what he was given, for Spare below: his weapon loads itself from it a moment later)
     g_spare = items;
-    g_spare_at = g_frames + 90;
+    g_spare_at = Ticks60() + 90;
     // what "next weapon" would pick for each (0x17050: this = Player, template out, slot out)
     static uint32_t out = mem::AllocSystem(16);
     for (uint32_t player : {g_player, g_second}) {
@@ -845,13 +853,13 @@ void Arm(X86Context& ctx) {
 }
 
 void Spare(X86Context& ctx) {
-    if (!g_spare_at || g_frames < g_spare_at) return;
+    if (!g_spare_at || Ticks60() < g_spare_at) return;
     if (!g_second || !mem::Spans(g_second, 0x490)) {
         g_spare_at = 0;
         return;
     }
     // (not before the weapon is loaded; and not for ever: he may have none that loads)
-    if (int32_t(kernel::R32(g_second + 0x140)) <= 0 && g_frames < g_spare_at + 300) return;
+    if (int32_t(kernel::R32(g_second + 0x140)) <= 0 && Ticks60() < g_spare_at + 300) return;
     g_spare_at = 0;
     uint32_t ecx = ctx.ecx;
     AsSecond as(g_second);
@@ -882,10 +890,13 @@ bool InScene() {
     // state lines of that session's log and the one before (3,500 lines) it is set through all five holds, 367.8 to
     // 413.1 s, 873.0 to 972.6 s, 1581.2 to 1600.1 s and 123.4 to 138.4 s, 531.8 to 562.8 s, and never outside one:
     // not on any of the 287 lines where he was on a door, ladder, switch or ledge (those keep bit 0 set).
-    static uint32_t held = 0;
+    static uint64_t held_since = 0;  // (in sixtieths of a second of the game's time: Ticks60)
+    uint64_t held = 0;
     {
         uint32_t b0 = g_player && mem::Spans(g_player, 0xC0) ? kernel::R32(g_player + 0xB0) : 0;
-        held = (b0 & 0x02000000) && !(b0 & 1) ? held + 1 : 0;
+        if (!((b0 & 0x02000000) && !(b0 & 1))) held_since = 0;
+        else if (!held_since) held_since = Ticks60() + 1;
+        held = held_since ? Ticks60() + 2 - held_since : 0;
     }
     uint32_t object = kernel::R32(kGameCamera);
     uint32_t camera = object && mem::Spans(object, 0x110) ? kernel::R32(object + kClassObject) : 0;
@@ -2226,8 +2237,8 @@ void Doubles(X86Context& ctx) {
     // (made when both have been in for half a second and the picture is theirs: not in a scene, not while one is down)
     static uint64_t both_since = 0;
     if (!g_doubles[0].object || !g_doubles[1].object) {
-        if (!both_since) both_since = g_frames;
-        if (g_frames < both_since + 30 || g_one_view || Down()) return;
+        if (!both_since) both_since = Ticks60() + 1;
+        if (Ticks60() + 1 < both_since + 30 || g_one_view || Down()) return;
         for (int which = 0; which < 2; which++)
             if (!g_doubles[which].object) SpawnDouble(ctx, which);
         if (!g_doubles[0].object || !g_doubles[1].object) return;
@@ -4344,8 +4355,8 @@ int BlurHalf() {
     static uint64_t last_frame = 0;
     if (VisionOff() || !TwoViews() || g_rage_managers.empty()) return 0;
     int mask = (Form(g_player) ? 1 : 0) | (Form(g_second) ? 2 : 0);  // (any part of the change, in or out)
-    if (mask) last = mask, last_frame = g_frames;
-    else if (g_frames - last_frame < 90) mask = last;  // (it goes on for a moment after the change)
+    if (mask) last = mask, last_frame = Ticks60();
+    else if (Ticks60() - last_frame < 90) mask = last;  // (it goes on for a moment after the change: a second and a half)
     return mask == 1 || mask == 2 ? mask : 0;
 }
 // Once a frame, with the players found (Frame).
@@ -5825,6 +5836,20 @@ X86_FUNC(sub_001A1E40) {
         if (said < 3) said++, LOGI("coop: Player 2 takes a weapon in hand: the event for the HUD (186A7) is not sent, the HUD is Player 1's");
         kernel::Return(ctx, 0, 1);
         return;
+    }
+    // tests (the frame-rate work): S2_TEST_EVENTS=1 counts the events sent, a line every ten seconds
+    static const bool count = std::getenv("S2_TEST_EVENTS") != nullptr;
+    if (count) {
+        static std::map<uint32_t, uint32_t> sent;
+        static auto since = std::chrono::steady_clock::now();
+        sent[kernel::R32(ctx.esp + 4)]++;
+        if (std::chrono::steady_clock::now() - since > std::chrono::seconds(10)) {
+            std::string line;
+            char one[32];
+            for (auto& [e, n] : sent) std::snprintf(one, sizeof one, " %ux%X", n, e), line += one;
+            LOGI("events: in the last 10 s (count x event):%s", line.c_str());
+            sent.clear(), since = std::chrono::steady_clock::now();
+        }
     }
     __imp__sub_001A1E40(ctx, base);
 }

@@ -1,0 +1,12 @@
+# Split screen at 120 frames a second (tools\matrix.ps1 -FpsCap 120): both players in random play in levels started
+# directly, and a change of form of each player from the owner's 03b save (frame numbers are twice those at 60).
+r00a | 00_Prison_Riot\00a_Prison_Riot          | 330 | scripts\monkey2_p1.txt | scripts\monkey_p2.txt | S2_COOP=1;S2_TEST_EVENTS=1 |
+r01a | 01_Harbor\01a_Harbor_Base               | 330 | scripts\monkey2_p1.txt | scripts\monkey_p2.txt | S2_COOP=1;S2_TEST_EVENTS=1 |
+r01b | 01_Harbor\01b_Harbor_Return             | 330 | scripts\monkey2_p1.txt | scripts\monkey_p2.txt | S2_COOP=1;S2_TEST_EVENTS=1 |
+r02a | 02_Streets_North\02a_Tunnels_to_Apt     | 330 | scripts\monkey2_p1.txt | scripts\monkey_p2.txt | S2_COOP=1;S2_TEST_EVENTS=1 |
+r03b | 03_Streets_South\03b_Streets            | 330 | scripts\monkey2_p1.txt | scripts\monkey_p2.txt | S2_COOP=1;S2_TEST_EVENTS=1 |
+r03c | 03_Streets_South\03c_Streets            | 330 | scripts\monkey2_p1.txt | scripts\monkey_p2.txt | S2_COOP=1;S2_TEST_EVENTS=1 |
+r04a | 04_Streets_East\04a_Truck_Chase         | 330 | scripts\monkey2_p1.txt | scripts\monkey_p2.txt | S2_COOP=1;S2_TEST_EVENTS=1 |
+r07a | 07_Prison_Industry\07a_Industry         | 330 | scripts\monkey2_p1.txt | scripts\monkey_p2.txt | S2_COOP=1;S2_TEST_EVENTS=1 |
+r09A | 09_Slums_Grouphome\09A_Slums_Grouphome  | 330 | scripts\monkey2_p1.txt | scripts\monkey_p2.txt | S2_COOP=1;S2_TEST_EVENTS=1 |
+t03b | 03_Streets_South\03b_Streets            | 90  | scripts\audit_load_transform.txt | scripts\audit_transform_p2_late.txt | S2_COOP=1;S2_TEST_METER=2800,3 | 23D3CB02DF04
