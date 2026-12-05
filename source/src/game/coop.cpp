@@ -4508,9 +4508,127 @@ X86_FUNC(sub_001EFB30) {
 // The blur of a change, at the frame's very end (this = the video object): the frame before, laid over this one.
 X86_EXTERN_FUNC(__imp__sub_001A6BF0);
 X86_FUNC(sub_001A6BF0) {
+    {   // the record: the blur switched on or off (the video object's +0x24)
+        static uint32_t last = 0;
+        uint32_t on = mem::Spans(ctx.ecx, 0x34) ? kernel::R32(ctx.ecx + 0x24) : 0;
+        if (on != last) {
+            LOGI("blur: the frame before is %s (video object %08X: %08X %08X %08X)", on ? "laid over each frame from now" : "no longer laid over the frame",
+                 ctx.ecx, kernel::R32(ctx.ecx + 0x28), kernel::R32(ctx.ecx + 0x2C), kernel::R32(ctx.ecx + 0x30));
+            last = on;
+        }
+    }
     gpu::g_clip_half = game_coop::BlurHalf();
     __imp__sub_001A6BF0(ctx, base);
     gpu::g_clip_half = 0;
+}
+// The blur on (0x1A6930, this = the video object; three numbers) and off (0x1A6960): only for the record, with who asked.
+X86_EXTERN_FUNC(__imp__sub_001A6930);
+X86_FUNC(sub_001A6930) {
+    static uint32_t calls = 0;
+    if (!mem::Spans(ctx.ecx, 0x34) || kernel::R32(ctx.ecx + 0x24) == 0 || calls < 3)
+        LOGI("blur: on, asked from %06X (%08X %08X %08X)", kernel::R32(ctx.esp), kernel::R32(ctx.esp + 4), kernel::R32(ctx.esp + 8), kernel::R32(ctx.esp + 12));
+    calls++;
+    __imp__sub_001A6930(ctx, base);
+}
+// A Screen Blur's step (0x115200, this = its class part: object +4, time left +0x14, phase +0x1C; phases 0 coming,
+// 1 held, 2 going, 3 over; phase k lasts its property 4k+3, -1 for ever, and 0x115620 sends it to "going").
+// The level's blurs (03c 6703, 03b 8857, 01a 6983 ...) are held for ever until the level tells them to go. In the
+// owner's game of 2026-12-04 (03c, session 041) two of 03c's were never told: the one the power switch starts (652 s)
+// and the one in the story scene after it (679 s). They stayed on, both halves were blurred, and the checkpoint kept
+// them over a death and its reload. The ones the level did end were held 8 to 9 s (03b 469 s, 03c 826 s).
+// So: a blur held for ever, in two views, longer than 20 s of play, is sent off the game's own way (0x115620: two
+// seconds' fade). Not a Player's own (his grab's, at his +0x4F0: he ends it), not in a scene (one view), not while a
+// player changes form. S2_BLUR_KEEP=1: as before (tests).
+// A blur that is already held at its first step came out of a checkpoint (the checkpoint keeps a blur that is on; the
+// owner's came back that way after each death). It was held before the save, so it gets three seconds, not twenty.
+namespace game_coop {
+std::map<uint32_t, uint32_t> g_blur_phase;  // a blur's class part -> its phase at its last step (taken out when the blur is destroyed)
+std::map<uint32_t, uint64_t> g_blur_held;  // a held blur's class part -> game ticks (60 a second) it has been held in two views
+uint64_t g_blur_last_step = 0;
+bool BlurOwnedByPlayer(uint32_t object) {
+    if (!object || !mem::Spans(object, 0xE8)) return false;
+    // (his +0x4F0 is a handle: the object manager's table, 6 bytes an entry, gives the object)
+    uint32_t table = kernel::R32(kObjectManager + 0x0C), entries = kernel::R32(kObjectManager + 0x14);
+    for (uint32_t p : {g_player, g_second}) {
+        uint32_t h = p && mem::Spans(p, 0x4F4) ? kernel::R16(p + 0x4F0) : 0;
+        if (h && h < entries && table && mem::Spans(table + h * 6, 4) && kernel::R32(table + h * 6) == object) return true;
+    }
+    return false;
+}
+}  // namespace game_coop
+X86_EXTERN_FUNC(__imp__sub_00115620);
+X86_EXTERN_FUNC(__imp__sub_00115200);
+X86_FUNC(sub_00115200) {
+    using namespace game_coop;
+    auto& phase = g_blur_phase;
+    static const bool keep = std::getenv("S2_BLUR_KEEP") != nullptr;
+    uint32_t part = ctx.ecx, object = mem::Spans(part, 0x20) ? kernel::R32(part + 4) : 0;
+    uint32_t before = mem::Spans(part, 0x20) ? kernel::R32(part + 0x1C) : 0;
+    __imp__sub_00115200(ctx, base);
+    uint32_t after = mem::Spans(part, 0x20) ? kernel::R32(part + 0x1C) : 0;
+    {
+        uint64_t now = Ticks60(), step = now - g_blur_last_step;
+        g_blur_last_step = now;
+        bool held = after == 1 && mem::Spans(part, 0x20) && kernel::R32(part + 0x14) == 0xBF800000u;
+        static uint64_t said = 0;
+        if (held && now - said > 300) {
+            said = now;
+            LOGI("blur: held %08X (handle %04X; the players' %04X %04X): two views %d, forms %X %X, a Player's %d, held for %llu, step %llu", part,
+                 object && mem::Spans(object, 0xE8) ? kernel::R16(object + 0xE6) : 0, g_player && mem::Spans(g_player, 0x4F4) ? kernel::R16(g_player + 0x4F0) : 0,
+                 g_second && mem::Spans(g_second, 0x4F4) ? kernel::R16(g_second + 0x4F0) : 0, TwoViews(), Form(g_player), Form(g_second), BlurOwnedByPlayer(object),
+                 (unsigned long long)(g_blur_held.count(part) ? g_blur_held[part] : 0), (unsigned long long)step);
+        }
+        if (held && !keep && before == 1 && !phase.count(part) && !g_blur_held.count(part)) {
+            g_blur_held[part] = 17 * 60;
+            LOGI("blur: Screen Blur %08X (object %08X) is held for ever at its first step: it came out of a checkpoint, and gets 3 s", part, object);
+        }
+        if (!held) {
+            g_blur_held.erase(part);
+        } else if (!keep && TwoViews() && !Form(g_player) && !Form(g_second) && !BlurOwnedByPlayer(object)) {
+            uint64_t& t = g_blur_held[part];
+            t += step < 30 ? step : 1;
+            if (t > 20 * 60) {
+                LOGI("blur: Screen Blur %08X (object %08X, template %u) has been held for ever by the level, too long in split-screen play: it is sent off (two seconds' fade)",
+                     part, object, object && mem::Spans(object, 0xE8) ? kernel::R32(object + kTemplateWord) & 0xFFFF : 0);
+                g_blur_held.erase(part);
+                uint32_t ecx = ctx.ecx, eax = ctx.eax;
+                ctx.ecx = part;
+                __imp__sub_00115620(ctx, base);
+                ctx.ecx = ecx, ctx.eax = eax;
+                after = kernel::R32(part + 0x1C);
+            }
+        }
+    }
+    auto it = phase.find(part);
+    if ((it == phase.end() || it->second != after || before != after) && phase.size() < 4000) {
+        phase[part] = after;
+        LOGI("blur: Screen Blur %08X (object %08X, template %u, flags %08X): phase %u to %u, time left %.2f", part, object,
+             object && mem::Spans(object, 0x114) ? kernel::R32(object + game_coop::kTemplateWord) & 0xFFFF : 0, object && mem::Spans(object, 0x10) ? kernel::R32(object + 8) : 0,
+             before, after, mem::Spans(part, 0x20) ? game_coop::ReadF(part + 0x14) : 0.0f);
+    }
+}
+// A Screen Blur is destroyed (0x115710, this = its class part): it is forgotten here, so that another one at the same
+// address later is a new one.
+X86_EXTERN_FUNC(__imp__sub_00115710);
+X86_FUNC(sub_00115710) {
+    if (game_coop::g_blur_phase.erase(ctx.ecx)) LOGI("blur: Screen Blur %08X is destroyed", ctx.ecx);
+    game_coop::g_blur_held.erase(ctx.ecx);
+    __imp__sub_00115710(ctx, base);
+}
+// The Player's routine that makes his own Screen Blur (0x2C7B0, this = his class object: the template his property
+// 0x179 names, its handle kept at his +0x4F0): for the record.
+X86_EXTERN_FUNC(__imp__sub_0002C7B0);
+X86_FUNC(sub_0002C7B0) {
+    uint32_t self = ctx.ecx;
+    __imp__sub_0002C7B0(ctx, base);
+    LOGI("blur: Player %08X (%s) makes his own blur, handle %04X, state %08X", self,
+         self == game_coop::g_player ? "Player 1" : self == game_coop::g_second ? "Player 2" : "another Player", mem::Spans(self, 0x4F4) ? kernel::R16(self + 0x4F0) : 0,
+         mem::Spans(self, 0xC0) ? kernel::R32(self + 0xBC) : 0);
+}
+X86_EXTERN_FUNC(__imp__sub_001A6960);
+X86_FUNC(sub_001A6960) {
+    LOGI("blur: off, asked from %06X", kernel::R32(ctx.esp));
+    __imp__sub_001A6960(ctx, base);
 }
 
 // ---- the creature's own light ----------------------------------------------------------------------------------------
@@ -6088,6 +6206,17 @@ void EachObject(F&& f) {
 void TestCensus(X86Context& ctx) {
     static const char* v = std::getenv("S2_TEST_CENSUS");
     if (!v || !g_player_object || g_frames != uint64_t(std::atoll(v))) return;
+    // S2_TEST_PROPS=<value>: which of Player 1's properties (0 to 0x3FF) hold that number (which template he makes)
+    if (const char* pv = std::getenv("S2_TEST_PROPS")) {
+        uint32_t want = uint32_t(std::strtoul(pv, nullptr, 0)), bag = kernel::R32(g_player_object + 0xEC);
+        for (uint32_t k = 0; bag && mem::Spans(bag, 4) && k < 0x400; k++) {
+            uint32_t ecx = ctx.ecx, eax = ctx.eax;
+            ctx.ecx = bag;
+            uint32_t at = kernel::CallGuest(ctx, kernel::R32(kernel::R32(bag) + 8), {k, 0xFFFFFFFFu});
+            ctx.ecx = ecx, ctx.eax = eax;
+            if (at && mem::Spans(at, 4) && kernel::R32(at) == want) LOGI("props: Player 1's property %X is %u", k, want);
+        }
+    }
     std::map<uint32_t, std::pair<int, uint32_t>> seen;
     EachObject([&](uint32_t object) {
         auto& s = seen[ClassOf(object)];
@@ -6097,8 +6226,10 @@ void TestCensus(X86Context& ctx) {
     if (const char* kind = std::getenv("S2_TEST_KIND")) {
         uint32_t want = uint32_t(std::strtoul(kind, nullptr, 16));
         int n = 0;
-        EachObject([&](uint32_t object) {
+        bool enemy_seen = false;
+        auto one_object = [&](uint32_t object) {
             if (ClassOf(object) != want || n > 80) return;
+            if (object == g_test_enemy) enemy_seen = true;
             uint32_t self = kernel::R32(object + kClassObject);
             // (an Ammo Box is how a level lays out what can be picked up, weapons too: what is in it is the template
             // its property 0x40 names, read the way the Player's touch method does at 0x1B124)
@@ -6112,9 +6243,32 @@ void TestCensus(X86Context& ctx) {
                 uint32_t inside = at && mem::Spans(at, 4) ? kernel::R32(at) : 0xFFFFFFFFu;
                 std::snprintf(holds, sizeof holds, ", holds template %d (class %08X)", int32_t(inside), ClassOfTemplate(inside));
             }
+            // (a Screen Blur: its properties 0 to 13, read as its step 0x115200 reads them: phase k lasts property
+            // 4k+3, -1 for ever; property 1 is 1 when it is destroyed at its end)
+            std::string props;
+            uint32_t pbag = want == 0x2C3BC493 ? kernel::R32(object + 0xEC) : 0;
+            if (pbag && mem::Spans(pbag, 4) && mem::Spans(kernel::R32(pbag), 12)) {
+                for (uint32_t k = 0; k < 14; k++) {
+                    uint32_t ecx = ctx.ecx, eax = ctx.eax;
+                    ctx.ecx = pbag;
+                    uint32_t at = kernel::CallGuest(ctx, kernel::R32(kernel::R32(pbag) + 8), {k, 0xFFFFFFFFu});
+                    ctx.ecx = ecx, ctx.eax = eax;
+                    char one[40];
+                    if (at && mem::Spans(at, 4)) std::snprintf(one, sizeof one, " %u=%08X(%.2f)", k, kernel::R32(at), ReadF(at));
+                    else std::snprintf(one, sizeof one, " %u=-", k);
+                    props += one;
+                }
+                uint32_t part = kernel::R32(object + kClassObject);
+                char st[80];
+                std::snprintf(st, sizeof st, "; template %u, phase %u, time left %.2f", kernel::R32(object + kTemplateWord) & 0xFFFF,
+                              part && mem::Spans(part, 0x20) ? kernel::R32(part + 0x1C) : 0, part && mem::Spans(part, 0x20) ? ReadF(part + 0x14) : 0.0f);
+                props += st;
+            }
             LOGR("census: %08X #%d at %.1f %.1f %.1f, object flags %08X, its own flags (+0x46) %08X%s", want, n++, ReadF(object + kPosition), ReadF(object + kPosition + 4),
-                 ReadF(object + kPosition + 8), kernel::R32(object + 8), self && mem::Spans(self, 0x4C) ? kernel::R32(self + 0x46) : 0, holds);
-        });
+                 ReadF(object + kPosition + 8), kernel::R32(object + 8), self && mem::Spans(self, 0x4C) ? kernel::R32(self + 0x46) : 0, (std::string(holds) + props).c_str());
+        };
+        EachObject(one_object);
+        if (!enemy_seen && g_test_enemy && mem::Spans(g_test_enemy, 0x110)) one_object(g_test_enemy);  // (the one S2_COOP_ENEMY made)
         // ... and the templates of that class the level has (what S2_COOP_ENEMY can make: a weapon to pick up, say)
         uint32_t table = kernel::R32(kTemplates), count = table ? kernel::R32(table + 0x18) : 0;
         std::string list;

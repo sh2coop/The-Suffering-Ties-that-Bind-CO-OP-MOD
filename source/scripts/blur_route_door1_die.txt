@@ -1,0 +1,8 @@
+# 03c at 60 a second: the first door of the owner's route opened and shut; the level's flash, blur, vision and story scene follow.
+# Later presses of A take the death screen's offer to load the checkpoint (S2_COOP_KILL kills Player 1).
+24.0 X 0.15
+35.0 X 0.15
+158.0 A 0.15
+160.0 A 0.15
+162.0 A 0.15
+164.0 A 0.15

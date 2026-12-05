@@ -1,0 +1,4 @@
+# Player 1 steps forward (onto what S2_TEST_GOTO put him in front of), and again
+30.0 LS 0.6
+33.0 LS 0.6
+36.0 A 0.2

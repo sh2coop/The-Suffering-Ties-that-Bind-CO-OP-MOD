@@ -1,1 +1,1 @@
-93 2026-12-04 The main menu: the green bubbles over the selected entry are gone. The selected entry keeps its green and the smoke close round its words.
+94 2026-12-05 Split screen: a blur over both halves that a level never switched off (seen in the streets after a story scene) now fades out by itself, also when it comes back after a death.

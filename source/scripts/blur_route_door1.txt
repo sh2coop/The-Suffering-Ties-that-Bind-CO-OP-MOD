@@ -1,0 +1,4 @@
+# 03c at 60 a second: the first door of the owner's route opened and shut; the level's flash, blur, vision and story scene follow
+# (S2_TEST_PUT at frame 600 puts Player 1 at the door)
+24.0 X 0.15
+35.0 X 0.15
