@@ -1,0 +1,34 @@
+# pause, Options, Gameplay Settings; down nine times to the tenth row (Experimental AI); right three times:
+# Split screen, Full screen, Off again; left: Full screen; B cancels (nothing may change). Gameplay Settings again:
+# the row must say Off; up (the focus goes round to the tenth row); right: Split screen; A accepts; B, B: back to
+# the game, in split screen with the computer partner.
+# pictures: 43 Split screen, 45 Full screen, 47 Off, 52 Options after B, 56 the page again, 58.5 the tenth row,
+# 60.5 Split screen, 70 and 76 the game
+20 START
+21.5 DOWN
+22.3 DOWN
+23.1 DOWN
+23.9 DOWN
+25 A
+28 DOWN
+30 A
+34 DOWN
+34.8 DOWN
+35.6 DOWN
+36.4 DOWN
+37.2 DOWN
+38 DOWN
+38.8 DOWN
+39.6 DOWN
+40.4 DOWN
+42 RIGHT
+44 RIGHT
+46 RIGHT
+48 LEFT
+50 B
+53 A
+57 UP
+59.5 RIGHT
+61.5 A
+64 B
+66 B

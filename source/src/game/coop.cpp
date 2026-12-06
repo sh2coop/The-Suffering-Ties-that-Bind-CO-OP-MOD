@@ -259,6 +259,7 @@ bool OfDouble(const Double& d, uint32_t object);  // its body, or one of the thi
 uint32_t g_no_texture = 0;      // the stand-in texture of Player 2's view camera
 extern const char* g_scene_why;
 bool g_one_view = false;        // a scene: the picture is one view, Player 1's (see Views)
+bool g_full = false;            // the computer partner's "Full screen": Player 1 has the whole picture, Player 2 plays on (see Rects)
 bool g_carried = false;         // Player 1 is carried off on a mount: the truck of chapter 10 (see Carried)
 bool g_cab = false;             // ... and Player 2's half looks out from the driver's seat meanwhile (see Cab)
 extern uint64_t g_down_until;
@@ -285,21 +286,30 @@ uint32_t ViewCamera2() {
 
 // The two view cameras' rectangles for the state now: side by side, or one view (a scene: Player 2's is left out,
 // its texture's word says "nothing shows it").
+// Or the computer partner's "Full screen" (g_full; the owner, 2026-12-06: "have the option to shut splitscreen
+// off"): both views are the whole picture. The camera loop (0x1B83E0) draws the view cameras from the last to the
+// first, and the first, "the screen", clears its whole rectangle (colour and depth) before it draws: Player 2's
+// view is drawn first and Player 1's over all of it, so only Player 1's is seen. Player 2's is drawn all the same,
+// because a view camera that is left out is not set up either (the loop skips all of it at 0x1B851C), and a
+// Player's own code asks his view camera where things are while it runs (AsSecond): left out, the partner would
+// aim and choose its targets by the last frame its view was drawn in. With his view the whole picture, as a lone
+// player's is, the game is to him what it is to one who plays alone.
 void Rects(X86Context& ctx) {
     uint32_t view = kernel::R32(kViewPointer), second = ViewCamera2();
     if (!view || !second) return;
     uint32_t w = kernel::R32(view + 0xA4), h = kernel::R32(view + 0xA8);
-    bool whole = g_one_view;
+    bool whole = g_one_view || g_full;
     uint32_t first = kernel::R32(view + kViewCameras), ecx = ctx.ecx;
     ctx.ecx = first;
     kernel::CallGuest(ctx, kernel::R32(kernel::R32(first)), {0, 0, whole ? w : w / 2, h});
     ctx.ecx = second;
-    kernel::CallGuest(ctx, kernel::R32(kernel::R32(second)), {w / 2, 0, w / 2, h});
+    if (g_full) kernel::CallGuest(ctx, kernel::R32(kernel::R32(second)), {0, 0, w, h});
+    else kernel::CallGuest(ctx, kernel::R32(kernel::R32(second)), {w / 2, 0, w / 2, h});
     ctx.ecx = ecx;
     kernel::W16(g_no_texture + 8, g_one_view ? 1 : 2);
     game_view::SetSplit(!whole);
     if (g_one_view) LOGI("coop: one view because: %s", g_scene_why);
-    LOGI("coop: views: %s", g_one_view ? "one (a scene)" : "side by side");
+    LOGI("coop: views: %s", g_one_view ? "one (a scene)" : g_full ? "Player 1 has the whole picture (the computer partner's Full screen; Player 2's view is drawn under it)" : "side by side");
 }
 
 void SplitOn(X86Context& ctx) {
@@ -506,11 +516,22 @@ uint32_t HumanTemplate(X86Context& ctx) {
     return found ? found : now;
 }
 
+bool PartnerWanted();  // companion.cpp: the computer is to play Player 2
 void SpawnSecond(X86Context& ctx) {
     static uint32_t matrix = mem::AllocSystem(64);
     std::memcpy(kernel::HostPtr(matrix), kernel::HostPtr(g_player_object + kMatrix), 64);
     float pos[3];
     for (int i = 0; i < 3; i++) pos[i] = ReadF(g_player_object + kPosition + i * 4) + ReadF(g_player_object + kMatrix + i * 4);  // + right
+    // While the computer is to play Player 2 he is made in Player 1's very place: a place that can be stood on and
+    // left. The two walk through each other then (the hook of 0x24B00), and the partner steps back out of him or
+    // goes after him. A metre to Player 1's right is whatever is there: on the landing 03c begins on it is outside
+    // the railing, and the partner stood there for three to five seconds at every start of that level until it was
+    // put beside him (the streets route's runs z1 to z6, 66 s; run s2_arrive). For a person it stays the metre to
+    // the right: two persons in one place stop each other. (S2_TEST_SPAWN_AS_BEFORE=1: that metre for the partner
+    // too.)
+    static const bool spawn_as_before = std::getenv("S2_TEST_SPAWN_AS_BEFORE") != nullptr;
+    if (PartnerWanted() && !spawn_as_before)
+        for (int i = 0; i < 3; i++) pos[i] = ReadF(g_player_object + kPosition + i * 4);
     std::memcpy(kernel::HostPtr(matrix + 0x30), pos, 12);
     bool back = g_return.valid;
     // back where he stood when the game saved. (Not when a scene was on at that moment: in suffering2_011.log the
@@ -574,7 +595,20 @@ void Dump(const char* what, uint32_t at, uint32_t bytes) {
 // from the object manager's list, so nothing here outlives the object it points at.
 //   S2_COOP=1             on, whatever the setting (tests)
 //   S2_COOP_SPAWN=<frame> on from that frame (tests with timed controller scripts)
-uint32_t g_mode_setting = 0;  // 0 off, 1 split screen on this PC
+uint32_t g_mode_setting = 0;  // 0 off, 1 split screen on this PC (two people)
+// "Experimental AI" (the tenth row of the game's own Gameplay Settings page, menu.cpp; "experimental_ai" in the
+// settings file): the computer plays Player 2 (companion.cpp). 0 off, 1 in split screen, 2 "Full screen": Player 1
+// has the whole picture and the partner plays along beside him (g_full, Rects). The owner, 2026-12-06: "the setting
+// should be in the gameplay menu as experimental ai, and have the option to shut splitscreen off". It does not ask
+// what the Co-op row says: the computer plays Player 2 whenever this is on.
+uint32_t g_ai_setting = 0;
+bool PartnerWanted();        // companion.cpp: the computer is to play Player 2 (this setting, or a test's switch)
+// the picture is to be two views side by side, by the settings (view.cpp shapes the picture by it, menu.cpp says so)
+bool SplitPicture() { return g_ai_setting == 1 || (g_ai_setting == 0 && g_mode_setting == 1); }
+void PartnerFrame(X86Context& ctx);  // companion.cpp
+bool PartnerPlays();         // companion.cpp: the computer is playing Player 2 at this moment
+void GhostFrame(X86Context& ctx);  // ghost.cpp (tests: Player 1 walks a recorded route)
+double GhostRouteSeconds();        // ghost.cpp (tests): the second of that route now, -1 without one
 // Player 2's own look (decided 2026-11-25: each player's settings are his own; since 2026-11-27 both players set
 // theirs in the menus: "both players need to be able to change inverted options"). The game has one Invert Pitch
 // Axis and one sensitivity, and applies them to every Player: the Pitch state's update (0x2D460) turns the stick's
@@ -656,8 +690,12 @@ std::vector<std::pair<uint32_t, uint32_t>> g_trace_left;  // (S2_COOP_HELD_TRACE
 uint64_t g_trace_left_at = 0;
 uint32_t ClassOf(uint32_t object);
 constexpr uint32_t kFlashlightClass = 0xCF3A3FA5;
+void StopSecond(X86Context& ctx, const char* why, bool stopped_before);  // (below: "off the thing he is using")
 void EndSecond(X86Context& ctx, const char* why) {
     EndDoubles(ctx, why);
+    // (first of all, what he is using lets him go the game's own way: a ladder he was taken from in the middle of a
+    // climb took nobody again, and stopped the game)
+    if (g_second_object && int32_t(kernel::R32(g_second_object + 8)) >= 0) StopSecond(ctx, why, false);
     if (uint32_t light = FlashlightOf(g_second)) g_torch2 = int(kernel::R32(light + 0xA8) & 1), g_torch2_at = std::chrono::steady_clock::now();
     uint32_t ecx = ctx.ecx;
     static const bool leave = std::getenv("S2_COOP_LEAVE_GUNS") != nullptr;  // tests: as before 2026-11-26
@@ -1074,11 +1112,24 @@ struct TrailPoint {
     float at[3];
 };
 std::vector<TrailPoint> g_trail;
+// A place Player 1 jumped or fell through is no place to stand on: his trail has only the places where he stood on
+// the ground (not his states 8 Jump and 9 Fall, Player +0xBC). Until 2026-12-06 it had every place he was at. In run
+// s1_streets_nf Player 2 was put beside him while he jumped off the landing 03c begins on, over its railing: 0.6 m
+// above the railing, where Player 1 had been a moment before. He came down astride it and the body was held there
+// (it could not walk either way, and rose and sank by 0.4 m). The computer partner got off after three and a half
+// seconds by its last step and was put beside Player 1 again two seconds later; a person would have had to hold the
+// four buttons for five seconds. S2_TEST_TRAIL_AS_BEFORE=1 plays it as it was.
+bool TrailAsBefore() {
+    static const bool v = std::getenv("S2_TEST_TRAIL_AS_BEFORE") != nullptr;
+    return v;
+}
+bool FirstInAir() { return g_player && mem::Spans(g_player, 0xC0) && (kernel::R32(g_player + 0xBC) & 0x300) != 0; }
 void TrailStep() {
     if (!g_player_object || !mem::Spans(g_player_object, 0x60)) {
         g_trail.clear();
         return;
     }
+    if (FirstInAir() && !TrailAsBefore()) return;
     TrailPoint now;
     for (int i = 0; i < 3; i++) now.at[i] = ReadF(g_player_object + kPosition + i * 4);
     if (!g_trail.empty()) {
@@ -1098,26 +1149,80 @@ float FromFirst(uint32_t object) {  // metres between Player 1 and an object
     }
     return std::sqrt(d);
 }
-void BesideFirst(X86Context& ctx) {
+// tests: S2_TEST_PUT_TRACE=1: what the game's ground finder and Player 2's body hold before a put beside Player 1 and
+// in the four frames after it (why did a put from under a landing up onto it leave him below? runs r2_stand03c, tp1)
+uint64_t g_put_trace = 0;
+void PutTrace(const char* when) {
+    static const bool on = std::getenv("S2_TEST_PUT_TRACE") != nullptr;
+    if (!on || !g_second || !g_second_object || !mem::Spans(g_second, 0x400) || !mem::Spans(g_second_object, 0x110)) return;
+    const uint32_t p = g_second, o = g_second_object, f = p + 0xF8, body = kernel::R32(p + 0xF0), gi = kernel::R32(p + 0xF4);
+    const bool b = body && mem::Spans(body, 0x190), g = gi && mem::Spans(gi, 0x64);
+    const uint32_t piece = kernel::R32(f + 0x0C);
+    const bool pc = piece && mem::Spans(piece, 0x48);
+    LOGI("put trace (%s, frame %llu): object at %.2f %.2f %.2f; Player +0xA8 %08X, states %08X, ground height +0xD4 %.2f, normal %.2f %.2f %.2f, +0xE4 %.2f %.2f %.2f, last place "
+         "+0x186 %.2f %.2f %.2f; finder: cell %d %d value %08X, piece %08X (was %08X; its +0x44 %08X, origin %.0f %.0f, size %d %d), asked with %u %u %u, %d candidates; ground "
+         "info: handle %04X, +0x0C %.2f; body: flags %08X, place %.2f %.2f %.2f, step %.2f %.2f %.2f, +0x186 %08X",
+         when, static_cast<unsigned long long>(g_frames), ReadF(o + kPosition), ReadF(o + kPosition + 4), ReadF(o + kPosition + 8), kernel::R32(p + 0xA8), kernel::R32(p + 0xBC),
+         ReadF(p + 0xD4), ReadF(p + 0xD8), ReadF(p + 0xDC), ReadF(p + 0xE0), ReadF(p + 0xE4), ReadF(p + 0xE8), ReadF(p + 0xEC), ReadF(p + 0x186), ReadF(p + 0x18A), ReadF(p + 0x18E),
+         int(kernel::R32(f)), int(kernel::R32(f + 4)), kernel::R32(f + 8), piece, kernel::R32(f + 0x10), pc ? kernel::R32(piece + 0x44) : 0, pc ? ReadF(piece + 0x18) : 0.0f,
+         pc ? ReadF(piece + 0x1C) : 0.0f, pc ? int(kernel::R32(piece + 0x20)) : 0, pc ? int(kernel::R32(piece + 0x24)) : 0, kernel::R32(f + 0x18), kernel::R32(f + 0x1C),
+         kernel::R32(f + 0x20), int(kernel::R32(f + 0x2C)), g ? kernel::R16(gi + 0x60) : 0, g ? ReadF(gi + 0x0C) : 0.0f, b ? kernel::R32(body) : 0, b ? ReadF(body + 0x84) : 0.0f,
+         b ? ReadF(body + 0x88) : 0.0f, b ? ReadF(body + 0x8C) : 0.0f, b ? ReadF(body + 0x54) : 0.0f, b ? ReadF(body + 0x58) : 0.0f, b ? ReadF(body + 0x5C) : 0.0f,
+         b ? kernel::R32(body + 0x186) : 0);
+}
+// A Player who is put somewhere lets go of the ground he stood on. The game's own teleport (0x2F060) only clears his
+// on-the-ground bit (Player +0xA8 bit 0), and for a Player who stands that does nothing: the update of his Idle state
+// sets the bit again every frame (0x2A0A1), before his Detect has looked at it. And a Player on the ground rides the
+// object he stands on (its handle at [Player +0xF4] +0x60): his height is that object's surface under him (0x1CE70:
+// 0x1CA10 moves him with it, 0x19EED0 is its height), for as long as that object lies under him at all. The street
+// of 03c lies under the landing the level begins on too: a standing Player 2 put from that street up beside Player 1
+// on the landing got Player 1's place on the map and kept the street's height, 3.5 m under him inside the landing's
+// block, and every further put left him there (runs r2_stand03c, tp1_tp_d, tp2_tp_d_tr: the same put from 10 m away
+// on the street came up, because the partner was turning, not standing, when it was put). The teleport button of a
+// person as Player 2 is the same put. Now the handle is given back first, the way the game gives it back when the
+// object is gone (0x18E970: this = the object manager's table, the handle). With no ground of his own the game finds
+// that nothing holds him (0x1CCE0), begins a fall, and lands him on what is really under the new place: the path a
+// put took before whenever the old ground did not reach under the new place. (S2_TEST_PUT_AS_BEFORE=1: as it was.)
+void LetGoOfGround(X86Context& ctx, uint32_t player) {
+    static const bool as_before = std::getenv("S2_TEST_PUT_AS_BEFORE") != nullptr;
+    if (as_before || !player || !mem::Spans(player, 0x100)) return;
+    const uint32_t ground = kernel::R32(player + 0xF4);
+    if (!ground || !mem::Spans(ground, 0x64)) return;
+    const uint32_t handle = kernel::R16(ground + 0x60);
+    if (!handle) return;
+    const uint32_t ecx = ctx.ecx, eax = ctx.eax;
+    ctx.ecx = kObjectManager + 0x0C;
+    kernel::CallGuest(ctx, 0x18E970, {handle});
+    kernel::W16(ground + 0x60, 0);
+    ctx.ecx = ecx, ctx.eax = eax;
+}
+// (`own`: into Player 1's very place, not onto his trail. The computer partner asks for it when the scene a level
+// begins with is over, see companion.cpp, "play begins".)
+void BesideFirst(X86Context& ctx, bool own = false) {
     if (!g_second || !g_second_object || !g_player_object) return;
     static uint32_t matrix = mem::AllocSystem(64);
     std::memcpy(kernel::HostPtr(matrix), kernel::HostPtr(g_player_object + kMatrix), 64);
     float first[3], place[3];
     for (int i = 0; i < 3; i++) place[i] = first[i] = ReadF(g_player_object + kPosition + i * 4);
     const char* how = "Player 1's own place";
-    for (size_t k = g_trail.size(); k-- > 0;) {
+    // (While Player 1 is in the air, "about level with him" is wider: the place he took off from is the place to
+    // stand on until he is two and a half metres above or below it. His own place in the air comes after that.)
+    const float level = FirstInAir() && !TrailAsBefore() ? 2.5f : 1.2f;
+    for (size_t k = own ? 0 : g_trail.size(); k-- > 0;) {
         const float* t = g_trail[k].at;
         float flat = (t[0] - first[0]) * (t[0] - first[0]) + (t[2] - first[2]) * (t[2] - first[2]), up = std::fabs(t[1] - first[1]);
-        if (flat < 0.9f * 0.9f || flat > 4.0f * 4.0f || up > 1.2f) continue;
+        if (flat < 0.9f * 0.9f || flat > 4.0f * 4.0f || up > level) continue;
         std::memcpy(place, t, sizeof place);
         how = "where Player 1 has just walked";
         break;
     }
     LOGI("coop: Player 2 is put at %.1f %.1f %.1f (%s; Player 1 is at %.1f %.1f %.1f)", place[0], place[1], place[2], how, first[0], first[1], first[2]);
+    g_put_trace = g_frames + 4;
+    PutTrace("before the put");
     for (int i = 0; i < 3; i++) std::memcpy(kernel::HostPtr(matrix + 0x30 + i * 4), &place[i], 4);
+    StopSecond(ctx, "he is put beside Player 1", true);  // (the game's stop, with him as the one it is about)
     uint32_t ecx = ctx.ecx;
-    ctx.ecx = g_second;
-    kernel::CallGuest(ctx, kPlayerStop, {});
+    LetGoOfGround(ctx, g_second);
     ctx.ecx = g_second;
     kernel::CallGuest(ctx, kPlayerTeleport, {matrix});
     ctx.ecx = ecx;
@@ -1538,6 +1643,7 @@ void Session(X86Context& ctx, bool wanted) {
 // game takes START from controller 1 only, so pad.cpp passes it on there. His BACK the game does not see (the map
 // is Player 1's).
 std::atomic<bool> g_teleport2{false}, g_start2{false};
+std::atomic<bool> g_teleport2_own{false};  // (with g_teleport2: into Player 1's very place, the computer partner's "play begins")
 bool SecondStart() { return g_start2.load(); }
 // Pause by either player (decided 2026-11-25: "if it pauses for one player, it should pause for both", and the other
 // player is told who is in the pause menu, in the game's own menu look). The game takes its menus' input from
@@ -1723,6 +1829,7 @@ void TestCensus(X86Context& ctx);
 void TestMeter(X86Context& ctx);
 void TestCall(X86Context& ctx);
 void TestSend(X86Context& ctx);
+void TestSendAt(X86Context& ctx);
 void TestBody();
 void TestSound(X86Context& ctx);
 void TestSounds(X86Context& ctx);
@@ -2520,7 +2627,7 @@ void DetailFrame(X86Context& ctx) {
         if (n != marks) {
             marks = n;
             LOGR("mark: state at the mark (%s): frame %llu, %s, %s", why.c_str(), (unsigned long long)g_frames,
-                 !in ? "no level in play" : g_one_view ? "one view (a scene)" : second ? "split screen" : "one player",
+                 !in ? "no level in play" : g_one_view ? "one view (a scene)" : second ? (g_full ? "the computer partner's Full screen" : "split screen") : "one player",
                  g_paused_now ? "paused" : "not paused");
             if (in) {
                 LOGR("mark: Player 1 at %.2f %.2f %.2f facing %.0f, state %08X flags %08X health %.0f; his camera at %.2f %.2f %.2f looking %.2f %.2f %.2f, mode %u (%u on its stack), flags %08X",
@@ -2669,7 +2776,7 @@ void DetailFrame(X86Context& ctx) {
                            c.flags);
     };
     n += std::snprintf(line + n, sizeof line - size_t(n), "f %llu %.1f %c%s", (unsigned long long)g_frames, ms,
-                       g_one_view ? 'O' : g_cab ? 'C' : second ? 'S' : 'A', g_paused_now ? "p" : g_stopped_now ? "m" : "");
+                       g_one_view ? 'O' : g_cab ? 'C' : second ? (g_full ? 'F' : 'S') : 'A', g_paused_now ? "p" : g_stopped_now ? "m" : "");
     player(1, g_player, g_player_object, c1);
     if (second) player(2, g_second, g_second_object, c2);
     else n += std::snprintf(line + n, sizeof line - size_t(n), " | 2 - | c2 -");
@@ -2852,7 +2959,7 @@ void Frame(X86Context& ctx) {
         const char* v = std::getenv("S2_COOP_SPAWN");
         return v ? uint64_t(std::atoll(v)) : 0;
     }();
-    static const bool forced = std::getenv("S2_COOP") != nullptr;
+    static const bool forced = std::getenv("S2_COOP") != nullptr || std::getenv("S2_COOP_BOT") != nullptr;
     ++g_frames;
     {   // The per-frame record only reads: a read it gets wrong (an object the game has just let go of) leaves that
         // frame's line out and is noted, and never ends the game (three of the four crashes of the owner's
@@ -2916,7 +3023,19 @@ void Frame(X86Context& ctx) {
     }
     static const uint64_t off_at = std::getenv("S2_COOP_OFF") ? uint64_t(std::atoll(std::getenv("S2_COOP_OFF"))) : 0;  // tests
     bool test_on = (forced || (spawn_at && g_frames + 61 >= spawn_at)) && !(off_at && g_frames >= off_at);
-    g_wanted = test_on || g_mode_setting == 1;
+    g_wanted = test_on || g_mode_setting == 1 || PartnerWanted();  // (two people, or the computer as Player 2: companion.cpp)
+    {   // the computer partner's "Full screen": Player 1 has the whole picture (Rects). S2_COOP_BOT=2: tests.
+        static const bool test = [] {
+            const char* v = std::getenv("S2_COOP_BOT");
+            return v && *v == '2';
+        }();
+        bool full = PartnerWanted() && (test || g_ai_setting == 2);
+        if (full != g_full) {
+            g_full = full;
+            LOGR("coop: the computer partner's Full screen is %s", full ? "on: Player 1 has the whole picture, and Player 2 plays on" : "off");
+            Rects(ctx);
+        }
+    }
     Session(ctx, g_wanted);
     FillGuns(ctx);
     VisionStep(ctx);
@@ -2934,9 +3053,13 @@ void Frame(X86Context& ctx) {
     // scripted runs into a level
     static const bool god = std::getenv("S2_TEST_GOD") != nullptr;
     if (god && g_player && kernel::R32(g_player + 0x1E) != 1) kernel::W32(g_player + 0x1E, 1);
+    // (S2_TEST_GOD=2: nor Player 2: runs that test only how the computer partner follows)
+    static const bool god2 = god && !std::strcmp(std::getenv("S2_TEST_GOD"), "2");
+    if (god2 && g_second && mem::Spans(g_second, 0x30) && kernel::R32(g_second + 0x1E) != 1) kernel::W32(g_second + 0x1E, 1);
     TestEnemy(ctx);
     TestLineup(ctx);
     TestPut(ctx);
+    if (g_frames <= g_put_trace) PutTrace("a frame on");
     TestTorchAgain(ctx);
     TestSpot(ctx);
     TestFace(ctx);
@@ -2947,7 +3070,10 @@ void Frame(X86Context& ctx) {
     TestCall(ctx);
     TestSend(ctx);
     TestBody();
+    GhostFrame(ctx);
+    TestSendAt(ctx);
     TrailStep();
+    PartnerFrame(ctx);  // the computer partner decides what controller 2 presses (companion.cpp)
     Ears();
     {   // S2_TEST_MORAL=<frame>,<player 1 or 2>,<change>: the game's own morality change (0x46B60: this = Player, a
         // float) for that player at that frame, to see the moment it sets off
@@ -3089,9 +3215,10 @@ void Frame(X86Context& ctx) {
         }
         game_menu::PauseTitle(ctx, g_pauser.load());
     }
-    if (g_teleport2.exchange(false) && g_second_object && !g_one_view && !g_cab) {
-        BesideFirst(ctx);
-        LOGI("coop: Player 2 teleports to Player 1 (A+B+X+Y held five seconds)");
+    const bool put2 = g_teleport2.exchange(false), own = g_teleport2_own.exchange(false);  // (the second never outlives the first)
+    if (put2 && g_second_object && !g_one_view && !g_cab) {
+        BesideFirst(ctx, own);
+        LOGI(own ? "coop: Player 2 begins in Player 1's place (the computer plays him and the level's play begins)" : "coop: Player 2 teleports to Player 1 (A+B+X+Y held five seconds)");
         // (his way out of a camera that is stuck, too: when it is not in its following mode or is not his, it is made
         // anew; first person and what he uses have their own modes and are left alone)
         CameraNow c = CameraOf(g_camera2_object);
@@ -3130,7 +3257,9 @@ void Frame(X86Context& ctx) {
             }
         }
         gpu::g_split_vertical = true;
-        if (!over_all) gpu::g_split_divider = 2;
+        // (the computer partner's Full screen: there is one view to see, so no bar, and with it none of the health
+        // bars the runtime draws into the halves)
+        if (!over_all && !g_full) gpu::g_split_divider = 2;
         // ... and Player 2's health bar, drawn by the runtime where his half's HUD would have it (the game's HUD
         // keeps one set of values, Player 1's). A Player's health is the float at +0x16, of the most at +0x1A.
         // Player 2's most is Player 1's: the game's own difficulty (until 2026-11-27 it was Player 1's divided by
@@ -3169,6 +3298,7 @@ void Frame(X86Context& ctx) {
                 uint32_t eye = cams[v] && mem::Spans(cams[v], 0x284) ? kernel::R32(cams[v] + 0xA0) : 0;
                 float distance = eye ? ReadF(cams[v] + 0x280) : 0;
                 bool shown = !g_down_until && !g_cab;  // (Player 2 is out of sight while he is down, and sees nothing himself; nor on the truck ride: "i also saw the orange marker when there shouldnt be one", the owner, 2026-11-30)
+                if (g_full && v == 1) shown = false;  // (nobody sees Player 2's view)
                 if (eye && mem::Spans(eye, 0x60) && distance > 1e-4f && partner[v] && shown) {
                     float m[16], d[3];
                     std::memcpy(m, kernel::HostPtr(eye + kMatrix), 64);
@@ -3280,12 +3410,18 @@ void Frame(X86Context& ctx) {
                 uint32_t pl = players[i];
                 if (!pl || !mem::Spans(pl, 0x540)) continue;
                 std::string line;
-                char one[64];
+                char one[96];
                 uint32_t list = kernel::R32(pl + 0x342), count = kernel::R32(pl + 0x34A);
                 for (uint32_t k = 0; list && k < count && k < 8; k++) {
                     uint32_t h = kernel::R16(list + k * 6), o = table && h ? kernel::R32(table + h * 6) : 0;
                     std::snprintf(one, sizeof one, " %08X(%X)", o && mem::Spans(o, 0x110) ? ClassOf(o) : 0, kernel::R32(list + k * 6 + 2));
                     line += one;
+                    // (where its "can he use me" is: the method +0xAC of its class object)
+                    if (uint32_t self = o && mem::Spans(o, 0x110) ? kernel::R32(o + kClassObject) : 0; self && mem::Spans(self, 0x90)) {
+                        uint32_t methods = kernel::R32(self);
+                        std::snprintf(one, sizeof one, "[self %08X methods %08X ask %08X]", self, methods, methods && mem::Spans(methods, 0xB0) ? kernel::R32(methods + 0xAC) : 0);
+                        line += one;
+                    }
                 }
                 uint32_t h1 = kernel::R16(pl + 0x33E), h2 = kernel::R16(pl + 0x340);
                 uint32_t o1 = table && h1 ? kernel::R32(table + h1 * 6) : 0, o2 = table && h2 ? kernel::R32(table + h2 * 6) : 0;
@@ -3339,7 +3475,18 @@ void Frame(X86Context& ctx) {
             }
         LOGI("state: Player 1 %08X %08X %02X meter %.0f morality %.0f%s; %u view cameras, %s%s", kernel::R32(g_player + 0xB0), kernel::R32(g_player + 0xBC), kernel::R32(g_player + 0xC0) & 0x7F,
              ReadF(g_player + 0x48A), ReadF(g_player + 0x482), two, view ? kernel::R32(view + kViewCount) : 0,
-             g_one_view ? "one view" : g_second_object ? "split" : "alone", zoom);
+             g_one_view ? "one view" : g_second_object ? (g_full ? "the computer partner's Full screen" : "split") : "alone", zoom);
+    }
+    {   // The game's own slow motion, for the record: the scale of its clock (0x3934A4 +0x2C; the level's Time Scale
+        // objects set it, for a vision or a change of form). One line when it has settled at a new value, or has
+        // moved a good way from the last one written.
+        static float logged = 1.0f, last = 1.0f;
+        const float scale = ReadF(0x3934A4 + 0x2C);
+        if ((scale == last && std::fabs(scale - logged) > 0.005f) || std::fabs(scale - logged) >= 0.3f) {
+            LOGI("clock: the game's time runs at %.2f of its speed now (it was %.2f)", scale, logged);
+            logged = scale;
+        }
+        last = scale;
     }
     if (g_frames % 60 == 0 && !g_second_object && g_player_object && g_player && InLevel()) {  // (alone: one line a second too)
         LOGI("coop: player 1 at %.2f %.2f %.2f facing %.0f health %.0f, alone", ReadF(g_player_object + kPosition), ReadF(g_player_object + kPosition + 4),
@@ -3571,7 +3718,25 @@ X86_FUNC(sub_00024B00) {
         kernel::Return(ctx, 0, 0);
         return;
     }
+    // The computer partner never stands in Player 1's way (companion.cpp). Two players stop each other dead in this
+    // game: each is moved by a Collider of his own, the movement question of one finds the other's, and the solver
+    // then takes the whole step back (see "the stand-in bodies"). A person on the second controller walks out of
+    // the way; the computer, which follows a few steps behind, stood in a doorway Player 1 turned back to and kept
+    // him there (run after1_building_nf, 14.8 s). So while the computer plays Player 2, each player's movement
+    // question passes the other's Collider by, the engine's own way: the "not for questions" mark for the length of
+    // the question (as 0x16820 does with his weapons). They walk through each other; everything else finds both as
+    // before. (S2_BOT_SOLID=1: as with a person, for tests.)
+    uint32_t self = ctx.ecx, passed_by = 0;
+    static const bool solid = std::getenv("S2_BOT_SOLID") != nullptr;
+    if (!solid && game_coop::g_player && game_coop::g_second && (self == game_coop::g_player || self == game_coop::g_second) && game_coop::PartnerPlays()) {
+        uint32_t other = game_coop::ProxyOf(self == game_coop::g_player ? game_coop::g_second : game_coop::g_player);
+        if (other && !(kernel::R32(other + 8) & 0x400000)) kernel::W32(other + 8, kernel::R32(other + 8) | 0x400000), passed_by = other;
+    }
     __imp__sub_00024B00(ctx, base);
+    // (the mark comes off the same object: if the other player ended meanwhile, a level's exit, nothing is written)
+    if (passed_by && game_coop::g_player && game_coop::g_second && (self == game_coop::g_player || self == game_coop::g_second) &&
+        game_coop::ProxyOf(self == game_coop::g_player ? game_coop::g_second : game_coop::g_player) == passed_by)
+        kernel::W32(passed_by + 8, kernel::R32(passed_by + 8) & ~0x400000u);
     game_coop::g_running = before;
 }
 
@@ -3884,7 +4049,7 @@ constexpr uint32_t kTimer = 0x384B78, kTimerFlags = 0xA0, kTimeStopped = 1;
 
 bool TwoLayers() {
     uint32_t timer = kernel::R32(kTimer);
-    return g_second && ViewCamera2() && !g_one_view && timer && !(kernel::R32(timer + kTimerFlags) & kTimeStopped);
+    return g_second && ViewCamera2() && !g_one_view && !g_full && timer && !(kernel::R32(timer + kTimerFlags) & kTimeStopped);
 }
 
 struct Layer {
@@ -3939,6 +4104,15 @@ X86_FUNC(sub_001131F0) {
     using namespace game_coop;
     static const bool all = std::getenv("S2_COOP_FLASH_ALL") != nullptr;
     int whose = all || g_flash_inside || !g_second || !g_second_object || !ViewCamera2() || g_one_view ? 0 : FlashOwner(ctx.ecx, kernel::R32(ctx.esp + 4));
+    if (g_full && whose) {
+        // The computer partner's Full screen: the picture is Player 1's alone. Player 2's own flash (he is hurt) is
+        // not drawn at all; Player 1's is drawn as the game has it, across the picture.
+        if (whose == 2) {
+            kernel::Return(ctx, 0, 1);
+            return;
+        }
+        whose = 0;
+    }
     if (!whose) {
         // one of the creature's pictures (see "the creature form's picture"): for the player who is the creature
         int rage = all || g_flash_inside ? -1 : RagePictureHalf(ctx.ecx, kernel::R32(ctx.esp + 4));
@@ -4098,7 +4272,7 @@ bool InRage(uint32_t player) {
 }
 bool IsCreature(uint32_t player) { return Form(player) == 0x80000; }
 uint32_t RagePlayer(int which) { return which == 0 ? g_player : g_second && g_second_object ? g_second : 0; }
-bool TwoViews() { return g_second && g_second_object && ViewCamera2() && !g_one_view; }
+bool TwoViews() { return g_second && g_second_object && ViewCamera2() && !g_one_view && !g_full; }
 int RageKind(uint32_t id) {
     for (int k = 0; id && k < 3; k++)
         if (id == g_rage_ids[k]) return k + 1;
@@ -5914,7 +6088,51 @@ void UseAnswer(X86Context& ctx, uint32_t self, uint32_t user, uint32_t answer) {
          user && mem::Spans(user, 0x60) ? ReadF(user + kPosition) : 0.f, user && mem::Spans(user, 0x60) ? ReadF(user + kPosition + 4) : 0.f,
          user && mem::Spans(user, 0x60) ? ReadF(user + kPosition + 8) : 0.f, answer,
          kernel::R32(kernel::R32(kObjectManager + kPlayerList)) == g_second_object ? 2 : 1);
-    (void)ctx;
+    // A ladder that says no: the checks its answer is made of (0xDB1D0), each asked once more by itself. (Run u1: the
+    // ladder of 03c said no ten times to a Player 1 who stood at its foot with nobody near.)
+    static int told = 0;
+    if (answer == 3 && ClassOf(object) == 0x671882A1 && user && mem::Spans(user, 0x110) && told < 16) {
+        told++;
+        const uint32_t eax = ctx.eax, ecx = ctx.ecx, edx = ctx.edx;
+        auto prop = [&](uint32_t props, uint32_t which) -> uint32_t {  // a property's value (the set's method +8)
+            if (!props || !mem::Spans(props, 4)) return 0xDEAD0001;
+            uint32_t getter = kernel::R32(kernel::R32(props) + 8);
+            ctx.ecx = props;
+            uint32_t at = kernel::CallGuest(ctx, getter, {which, 0xFFFFFFFF});
+            return at && mem::Spans(at, 4) ? kernel::R32(at) : 0xDEAD0002;
+        };
+        ctx.ecx = self;
+        uint32_t base0 = kernel::CallGuest(ctx, 0xD71F0, {user, 0});
+        ctx.ecx = self;
+        uint32_t base1 = kernel::CallGuest(ctx, 0xD71F0, {user, 1});
+        ctx.ecx = self;
+        uint32_t who = kernel::CallGuest(ctx, kernel::R32(kernel::R32(self) + 0xA8), {0, 0});
+        ctx.ecx = self;
+        uint32_t end = kernel::CallGuest(ctx, 0xDAC80, {});
+        uint32_t props = kernel::R32(object + 0xEC);
+        uint32_t p1a = prop(props, 0x1A), p1b = prop(props, 0x1B), p29 = prop(props, 0x29), p2b = prop(props, 0x2B);
+        uint32_t entry = 0, u16 = 0xDEAD0003;
+        if (who != 0xFFFFFFFF) {
+            ctx.ecx = kernel::R32(kTemplates);
+            entry = kernel::CallGuest(ctx, 0x113E0, {who});
+            if (entry && mem::Spans(entry, 0x10)) u16 = prop(kernel::R32(entry + 4), 0x16);
+        }
+        float m[16], um[16];
+        std::memcpy(m, kernel::HostPtr(object + kMatrix), 64);
+        std::memcpy(um, kernel::HostPtr(user + kMatrix), 64);
+        LOGI("use trace: the ladder's no, check by check: something between his head and it: %u, and %u when it is what he looks at (3 is yes, something is); its own flags +0x46: %08X "
+             "(bit 3 has to be set); what its method +0xA8 gives: %08X (FFFFFFFF: nothing; class %08X); its end for him: %u (3 is none); its properties 1A %X, 1B %X, 29 %X, 2B %X; "
+             "that one's property 16: %X; the user's own template %04X",
+             base0, base1, kernel::R32(self + 0x46), who, entry && mem::Spans(entry, 0x10) ? kernel::R32(entry + 0x0C) : 0, end, p1a, p1b, p29, p2b, u16,
+             kernel::R32(user + kTemplateWord) & 0xFFFF);
+        LOGI("use trace: the ladder's rows: %.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f at %.2f %.2f %.2f; the user's back row %.2f %.2f %.2f at %.2f %.2f %.2f; his states +B0 "
+             "%08X +BC %08X +C0 %08X",
+             m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10], m[12], m[13], m[14], um[8], um[9], um[10], um[12], um[13], um[14],
+             user == g_second_object && g_second ? kernel::R32(g_second + 0xB0) : g_player ? kernel::R32(g_player + 0xB0) : 0,
+             user == g_second_object && g_second ? kernel::R32(g_second + 0xBC) : g_player ? kernel::R32(g_player + 0xBC) : 0,
+             user == g_second_object && g_second ? kernel::R32(g_second + 0xC0) : g_player ? kernel::R32(g_player + 0xC0) : 0);
+        ctx.eax = eax, ctx.ecx = ecx, ctx.edx = edx;
+    }
 }
 }  // namespace game_coop
 
@@ -6013,6 +6231,17 @@ X86_FUNC(sub_0001ABC0) {
         if (who == 2 && FirstOnly(cls)) refused = "it is for Player 1 only";
         else if (cls == 0x5FEBD8E9 && g_second && Named(who == 2 ? g_player : g_second, 0x33E) == object) refused = "the other player has hold of it";
         UseRecord(who, object, cls, refused);
+        // S2_USE_TRACE: a ladder's touches as they come, four lines a second for each player (whether a ladder still
+        // reaches a Player 2 who was made anew under it after a save)
+        static const bool trace = std::getenv("S2_USE_TRACE") != nullptr;
+        static uint64_t last[3] = {};
+        static int said = 0;
+        if (trace && cls == 0x671882A1 && g_frames - last[who] >= 15 && said < 600) {
+            last[who] = g_frames, said++;
+            LOGI("use trace: a ladder's touch comes to Player %d (the word %u; the ladder at %.1f %.1f %.1f, he at %.2f %.2f %.2f; Player %08X, %u on his list before it; called from %08X)", who,
+                 kernel::R32(ctx.esp + 8), ReadF(object + kPosition), ReadF(object + kPosition + 4), ReadF(object + kPosition + 8), ReadF(kernel::R32(player + 4) + kPosition),
+                 ReadF(kernel::R32(player + 4) + kPosition + 4), ReadF(kernel::R32(player + 4) + kPosition + 8), player, kernel::R32(player + 0x34A), kernel::R32(ctx.esp));
+        }
         if (refused) {
             kernel::Return(ctx, 0, 2);
             return;
@@ -6035,14 +6264,131 @@ COOP_USABLE(000D8AD0)  // a ledge: is the player at a height to take it
 COOP_USABLE(000D8B70)  // a ledge: the place along its edge nearest the player
 COOP_USABLE(000D9300)  // a ledge: which way of climbing fits the player
 COOP_USABLE(000D77B0)  // any of them: hands itself to the player
+// Tests (S2_USE_TRACE): why a ladder's way of using it says no to the one who asks. 0xD7900 goes by the numbers of
+// the way of using it (a template: how far he may be, how much higher or lower, which way the thing looks, how far he
+// may look away from that, the part of the circle round it he may stand in, and whether the line from him to it has
+// to be free) and gives no reason; so the record has the numbers, and how far the routine got: each of its two angles
+// goes through the clamp 0x2A740 and its line through 0x173CF0. (Run u1: the ladder of 03c said no ten times to a
+// Player 1 who stood at its foot, where the owner had taken it.)
+namespace game_coop {
+int g_stand_on = 0, g_stand_clamps = 0, g_stand_lines = 0;
+uint32_t g_stand_line = 0;
+static struct {
+    uint32_t object, entry, user;
+    float m[16];
+} g_stand;
+bool StandTraceBegins(X86Context& ctx, uint32_t object, uint32_t entry, uint32_t user) {
+    static const bool trace = std::getenv("S2_USE_TRACE") != nullptr;
+    if (!trace || g_use_quiet || g_stand_on || !object || !entry || !mem::Spans(object, 0x110) || !mem::Spans(entry, 0x10)) return false;
+    if (ClassOf(object) != 0x671882A1 || !mem::Spans(ctx.esp + 8, 64)) return false;
+    g_stand.object = object, g_stand.entry = entry;
+    g_stand.user = user ? user : kernel::R32(kernel::R32(kObjectManager + kPlayerList));  // (0: "the player", the first in the list as it stands now)
+    std::memcpy(g_stand.m, kernel::HostPtr(ctx.esp + 8), 64);
+    g_stand_on = 1, g_stand_clamps = 0, g_stand_lines = 0, g_stand_line = 0xFFFFFFFF;
+    return true;
+}
+void StandTraceEnds(X86Context& ctx) {
+    g_stand_on = 0;
+    static int told = 0;
+    struct Key {
+        uint32_t entry, answer, user, line;
+        int clamps, lines, x, z, facing;
+    };
+    static struct {  // (by the way and the one who asks: a ladder has two ways, asked in turn)
+        uint64_t who;
+        Key key;
+    } lasts[8];
+    static int lasts_n = 0;
+    const uint32_t answer = ctx.eax, user = g_stand.user, object = g_stand.object, entry = g_stand.entry;
+    const uint64_t who = (uint64_t(entry) << 32) | user;
+    int slot = 0;
+    while (slot < lasts_n && lasts[slot].who != who) slot++;
+    if (slot == lasts_n) {
+        if (lasts_n < 8) lasts_n++;
+        else slot = 0;
+        lasts[slot].who = who, lasts[slot].key = Key{};
+    }
+    Key& last = lasts[slot].key;
+    float up[3] = {0, 0, 0}, ub[3] = {0, 0, 1};
+    if (user && mem::Spans(user, 0x110)) {
+        std::memcpy(up, kernel::HostPtr(user + kPosition), 12);
+        std::memcpy(ub, kernel::HostPtr(user + kMatrix + 0x20), 12);
+    }
+    const float facing = std::atan2(ub[0], ub[2]) * 57.29578f;
+    Key k{entry, answer, user, g_stand_line, g_stand_clamps, g_stand_lines, int(std::floor(up[0] * 2.0f)), int(std::floor(up[2] * 2.0f)), int(std::floor(facing / 30.0f))};
+    if (told >= 160 || !std::memcmp(&k, &last, sizeof k)) return;
+    last = k, told++;
+    const uint32_t keep_ecx = ctx.ecx, keep_esp = ctx.esp;
+    auto prop = [&](uint32_t which) -> uint32_t {  // a number of the way of using it (the set's method +8)
+        const uint32_t props = kernel::R32(entry + 4);
+        if (!props || !mem::Spans(props, 4)) return 0xDEAD0001;
+        ctx.ecx = props;
+        const uint32_t at = kernel::CallGuest(ctx, kernel::R32(kernel::R32(props) + 8), {which, 0xFFFFFFFF});
+        ctx.ecx = keep_ecx;
+        return at && mem::Spans(at, 4) ? kernel::R32(at) : 0xDEAD0002;
+    };
+    auto f = [](uint32_t v) {
+        float x;
+        std::memcpy(&x, &v, 4);
+        return x;
+    };
+    // where the thing wants him: its place and the way's own offset (the ladder's method +0x98, as 0xD7900 asks it)
+    float off[3] = {0, 0, 0};
+    const uint32_t cls_obj = kernel::R32(object + kClassObject);
+    if (cls_obj && mem::Spans(cls_obj, 4)) {
+        ctx.esp -= 0x40;
+        const uint32_t out = ctx.esp + 0x10;
+        ctx.ecx = cls_obj;
+        const uint32_t at = kernel::CallGuest(ctx, kernel::R32(kernel::R32(cls_obj) + 0x98), {out, entry});
+        if (at && mem::Spans(at, 12)) std::memcpy(off, kernel::HostPtr(at), 12);
+        ctx.esp = keep_esp, ctx.ecx = keep_ecx;
+    }
+    const uint32_t p0 = prop(0), p3 = prop(3), pa = prop(0xA), p16 = prop(0x16);
+    const float p1 = f(prop(1)), p2 = f(prop(2)), p4 = f(prop(4)), p5 = f(prop(5)), p6 = f(prop(6));
+    float om[16];
+    std::memcpy(om, kernel::HostPtr(object + kMatrix), 64);
+    const float* m = p0 ? g_stand.m : om;
+    const float px = m[12] + off[0], py = m[13] + off[1], pz = m[14] + off[2];
+    const float dx = up[0] - px, dy = up[1] - py, dz = up[2] - pz, flat = std::sqrt(dx * dx + dz * dz);
+    // the way the thing looks, by the way's number 3: its first row, its third, or either turned round
+    float lx = (p3 & 1) ? m[8] : m[0], lz = (p3 & 1) ? m[10] : m[2];
+    if (p3 & 2) lx = -lx, lz = -lz;
+    const float ll = std::sqrt(lx * lx + lz * lz), bl = std::sqrt(ub[0] * ub[0] + ub[2] * ub[2]);
+    const float look = ll > 0 && bl > 0 ? std::acos(std::clamp((lx * ub[0] + lz * ub[2]) / (ll * bl), -1.0f, 1.0f)) * 57.29578f : -1;
+    const float round = ll > 0 && flat > 0 ? std::acos(std::clamp((lx * dx + lz * dz) / (ll * flat), -1.0f, 1.0f)) * 57.29578f : -1;
+    const float side = lx * dz - lz * dx;
+    LOGI("use trace: the ladder at %.2f %.2f %.2f asks whether Player %d may use it from where he stands, by its way %08X (class %08X, its end %X): %s; the routine got %s. He is at %.2f "
+         "%.2f %.2f facing %.0f; the way wants him at %.2f %.2f %.2f (the %s matrix, the way's offset %.2f %.2f %.2f): he is %.2f m from it (at most %.2f) and %.2f m %s (at most "
+         "%.2f); he looks %.0f degrees away from the way it wants (at most %.0f; the way's number 3 is %u); he stands %.0f degrees round it, on its %s side (the part allowed: %.0f to "
+         "%.0f); the line to it %s (its number 0xA is %u)",
+         om[12], om[13], om[14], user == g_second_object ? 2 : 1, entry, kernel::R32(entry + 0x0C), p16, answer ? "yes" : "NO",
+         g_stand_lines ? (g_stand_line ? "to its line of sight, which is free" : "to its line of sight, and SOMETHING IS IN IT")
+                       : g_stand_clamps >= 2 ? (answer ? "through both angles (no line asked)" : "to the angle round it, and he stands outside the part allowed")
+                                             : g_stand_clamps == 1 ? "to the angle he looks at, and he looks too far away" : "to how far he is, or how much higher or lower",
+         up[0], up[1], up[2], facing, px, py, pz, p0 ? "ladder's own second" : "object's", off[0], off[1], off[2], flat, p1, std::fabs(dy), dy < 0 ? "lower" : "higher", p2, look, p6, p3,
+         round, side < 0 ? "one" : "other", p4, p5, g_stand_lines ? (g_stand_line ? "was asked and is free" : "was asked and is not free") : "was not asked", pa);
+}
+}  // namespace game_coop
+X86_EXTERN_FUNC(__imp__sub_0002A740);
+X86_FUNC(sub_0002A740) {
+    if (game_coop::g_stand_on) game_coop::g_stand_clamps++;
+    __imp__sub_0002A740(ctx, base);
+}
+X86_EXTERN_FUNC(__imp__sub_00173CF0);
+X86_FUNC(sub_00173CF0) {
+    __imp__sub_00173CF0(ctx, base);
+    if (game_coop::g_stand_on) game_coop::g_stand_lines++, game_coop::g_stand_line = ctx.eax;
+}
 // "can he use it from where he stands" (the object, its matrix by value, the way of using it, the user: 0 = "the
 // player")
 X86_EXTERN_FUNC(__imp__sub_000D7900);
 X86_FUNC(sub_000D7900) {
-    uint32_t object = kernel::R32(ctx.esp + 4), user = kernel::R32(ctx.esp + 0x4C);
+    uint32_t object = kernel::R32(ctx.esp + 4), entry = kernel::R32(ctx.esp + 0x48), user = kernel::R32(ctx.esp + 0x4C);
     static const bool off = std::getenv("S2_COOP_NO_USE_SWAP") != nullptr;
     game_coop::ListAsSecond as(!off && !user && !game_coop::g_running && game_coop::g_second_object && game_coop::SecondOn(object));
+    const bool told = game_coop::StandTraceBegins(ctx, object, entry, user);
     __imp__sub_000D7900(ctx, base);
+    if (told) game_coop::StandTraceEnds(ctx);
 }
 // the answers of a ledge, a box and a ladder to "can this one use you" (this; the user's object, a flag): traced
 #define COOP_CANUSE(addr)                                \
@@ -6203,6 +6549,135 @@ void EachObject(F&& f) {
     }
 }
 
+// ---- off the thing he is using --------------------------------------------------------------------------------------
+// Co-op takes Player 2 out of the world from wherever he is, for every save, and puts him beside Player 1 from
+// wherever he is (the teleport, coming back after he was down, after a scene). If he is using a thing at that
+// moment, the thing has to let him go as the game lets a Player go. What the game does:
+//   - A use of anything (a Switch, a box to push, a ladder, a ledge, a phone: the classes of 0xD70A0) is the state
+//     Interact, 21. Its beginning (0x40970) writes him on the thing's list of users (the thing's class object +0x9C,
+//     records of 0x1A bytes: a handle of the user, then how he uses it; how many at +0xA4; at +0x92 and +0x96 how
+//     many of them go each way; 0xD7500 writes one, 0xD7650 (this = the thing, the user's object) takes one off) and,
+//     for a ladder, marks the ladder's object "passed by" (flag 0x400000 of its word +8, at 0x40B8A): the climber
+//     goes through its body, and a thing that is passed by touches nobody, so it is in nobody's reach meanwhile.
+//   - Interact's end (0x40E80) ends the use (the thing's method +0xE4 with 0, 0xD7EE0: the way in use +0x8A back to
+//     -1, the bit 4 of +0x46 off, "the player" off its list, message 0x21). For a ladder it does not: it begins the
+//     state LadderClimb, 26, and it is that state's end (0x42EA0) which ends the use, takes the mark off the ladder's
+//     object (0x42F47), gives him his weapons back in his hands (0x16AD0) and forgets the ladder (+0x33E).
+//   - The game's "stop" (0x2ED90) ends both states in that order; the Player's own code for dying on a ladder
+//     (0x28E00) ends the climb, takes him off the list with 0xD7650 and lets him fall.
+//   - "The player" in 0xD7EE0 is the first in the list of players, whoever's state it is that ends: with Player 1
+//     first, as he is outside Player 2's own code, the end of Player 2's use takes Player 1 off the list. The hook
+//     on 0xD7EE0 (COOP_USABLE) makes Player 2 the first while the thing is the one he is using; StopSecond below
+//     does so itself for the whole stop.
+// What went wrong (2026-12-06, level 03c: the fire escape has a checkpoint at its top, which the game saves as Player
+// 1 steps off the ladder with Player 2 right behind him on it; it is no rare thing):
+//   - Ended in the middle of a climb with none of that, he stayed on the ladder's list as a record that named an
+//     object that was gone. The ladder's question "is another climber in the way" (0xDAD40, its method +0xF8, a part
+//     of its answer 0xDB1D0 to whoever would use it) reads the place of every other one on its list and does not
+//     ask whether he is still there: the game stopped at his next press of the use button under the ladder (run
+//     w1_ladder: an exception reading 0x0C under 0x18CD30, called from 0xDADCF).
+//   - With him only taken off the list (the first cure), the ladder stayed marked "passed by" and "in use": it
+//     touched nobody again, so it was on nobody's list of things in reach, and the use button did nothing at it for
+//     either player for the rest of the level (runs w2_ladder, w3_ladder: the ladder's touches stop for good at the
+//     save; sixteen presses, nothing).
+// So: before he is ended and before he is put elsewhere, the game's stop, with him as "the player" (StopSecond). Then,
+// as a net, he is taken off every thing that still has him on its list (OffThings, by the game's own 0xD7650; a line
+// in the log if there was one). And under that, the ladder's question takes those who are gone off its list before
+// it reads them (LadderWithoutTheGone: 0xD7650 with no user takes the first record whose object is gone), with a
+// warning in the log.
+// S2_COOP_OLD_LADDER=1: none of it (tests: as before 2026-12-06; the stop where he is put elsewhere is the bare one).
+constexpr uint32_t kUsablePart = 0xD7840;    // (cdecl: an object) its class object when it is a thing with such a list, else 0
+constexpr uint32_t kUsableLetsGo = 0xD7650;  // (this = that class object; the user's object)
+bool OldLadder() {
+    static const bool old = std::getenv("S2_COOP_OLD_LADDER") != nullptr;
+    return old;
+}
+// how many of a usable thing's records name that object (0: the ones whose object is gone)
+int OnItsList(uint32_t usable, uint32_t object) {
+    const uint32_t table = kernel::R32(kObjectManager + 0x0C), entries = kernel::R32(kObjectManager + 0x14);
+    if (!usable || !mem::Spans(usable, 0xA8) || !table) return 0;
+    const uint32_t count = kernel::R32(usable + 0xA4), list = kernel::R32(usable + 0x9C);
+    if (!count || count > 32 || !list || !mem::Spans(list, count * 0x1A)) return 0;
+    int n = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t handle = kernel::R16(list + i * 0x1A);
+        if (handle >= entries || !mem::IsCommitted(table + handle * 6 + 4)) continue;
+        if (kernel::R32(table + handle * 6) == object) n++;
+    }
+    return n;
+}
+void OffThings(X86Context& ctx, uint32_t object, const char* who, const char* why) {
+    if (OldLadder() || !object || !mem::Spans(object, 0x110)) return;
+    const uint32_t ecx = ctx.ecx;
+    std::vector<uint32_t> things;
+    EachObject([&](uint32_t thing) {
+        if (thing == object) return;
+        const uint32_t usable = kernel::CallGuest(ctx, kUsablePart, {thing});
+        if (usable && OnItsList(usable, object)) things.push_back(thing);
+    });
+    for (uint32_t thing : things) {
+        const uint32_t usable = kernel::R32(thing + kClassObject), before = kernel::R32(usable + 0xA4);
+        ctx.ecx = usable;
+        kernel::CallGuest(ctx, kUsableLetsGo, {object});
+        LOGI("coop: %s is taken off the thing he was using (%s): the object of class %08X at %.1f %.1f %.1f had %u on its list of users, %u now", who, why, ClassOf(thing),
+             ReadF(thing + kPosition), ReadF(thing + kPosition + 4), ReadF(thing + kPosition + 8), before, kernel::R32(usable + 0xA4));
+    }
+    ctx.ecx = ecx;
+}
+// what he is using lets him go (`stopped_before`: this place had the game's bare stop before 2026-12-06)
+void StopSecond(X86Context& ctx, const char* why, bool stopped_before) {
+    if (!g_second || !g_second_object || !mem::Spans(g_second, 0x400) || !mem::Spans(g_second_object, 0x110)) return;
+    const uint32_t ecx = ctx.ecx;
+    if (OldLadder()) {
+        if (stopped_before) {
+            ctx.ecx = g_second;
+            kernel::CallGuest(ctx, kPlayerStop, {});
+            ctx.ecx = ecx;
+        }
+        return;
+    }
+    constexpr uint32_t kInteract = 1u << 21, kLadderClimb = 1u << 26;
+    const uint32_t states = kernel::R32(g_second + 0xBC), thing = Named(g_second, 0x33E);
+    const bool busy = (states & (kInteract | kLadderClimb)) != 0;
+    const uint32_t usable = thing && mem::Spans(thing, 0x110) ? kernel::CallGuest(ctx, kUsablePart, {thing}) : 0;
+    const uint32_t flags = thing && mem::Spans(thing, 0x110) ? kernel::R32(thing + 8) : 0, users = usable ? kernel::R32(usable + 0xA4) : 0;
+    const uint32_t cls = thing && mem::Spans(thing, 0x110) ? ClassOf(thing) : 0;
+    float at[3] = {};
+    for (int i = 0; thing && mem::Spans(thing, 0x110) && i < 3; i++) at[i] = ReadF(thing + kPosition + i * 4);
+    if (busy && !thing) {
+        // (the game's own end of a climb writes to the ladder's object without asking whether it is there, 0x42F47)
+        LOGW("coop: Player 2 is in the middle of a use (states %08X) and the thing he uses is gone: the game's stop is left out (%s)", states, why);
+    } else {
+        ListAsSecond as(true);  // ("the player" whom the thing lets go is the first in the list)
+        ctx.ecx = g_second;
+        kernel::CallGuest(ctx, kPlayerStop, {});
+    }
+    ctx.ecx = ecx;
+    if (busy && thing)
+        LOGI("coop: Player 2's use of a thing is ended the game's own way (%s): he was %s; the thing of class %08X at %.1f %.1f %.1f was %s and had %u on its list of users, "
+             "is %s and has %u now; his states %08X, %08X now",
+             why, (states & kLadderClimb) ? "climbing a ladder" : "beginning or doing a use", cls, at[0], at[1], at[2], (flags & 0x400000) ? "marked passed by" : "not marked", users,
+             mem::Spans(thing, 0x110) && (kernel::R32(thing + 8) & 0x400000) ? "still marked passed by" : "not marked", usable ? kernel::R32(usable + 0xA4) : 0, states,
+             kernel::R32(g_second + 0xBC));
+    OffThings(ctx, g_second_object, "Player 2", why);
+}
+// (the hook of 0xDAD40; this = a ladder's class object)
+void LadderWithoutTheGone(X86Context& ctx) {
+    if (OldLadder()) return;
+    const uint32_t ladder = ctx.ecx;
+    for (int round = 0; round < 8 && OnItsList(ladder, 0) > 0; round++) {
+        const uint32_t before = kernel::R32(ladder + 0xA4), object = kernel::R32(ladder + 4);
+        kernel::CallGuest(ctx, kUsableLetsGo, {0u});
+        const uint32_t after = kernel::R32(ladder + 0xA4);
+        static int said = 0;
+        if (said++ < 40)
+            LOGW("coop: a ladder (at %.1f %.1f %.1f) had somebody on its list of climbers who is no longer in the world: taken off before it reads his place (%u on the list, %u now)",
+                 object && mem::Spans(object, 0x60) ? ReadF(object + kPosition) : 0.0f, object && mem::Spans(object, 0x60) ? ReadF(object + kPosition + 4) : 0.0f,
+                 object && mem::Spans(object, 0x60) ? ReadF(object + kPosition + 8) : 0.0f, before, after);
+        if (after >= before) break;  // (nothing went: not again)
+    }
+}
+
 void TestCensus(X86Context& ctx) {
     static const char* v = std::getenv("S2_TEST_CENSUS");
     if (!v || !g_player_object || g_frames != uint64_t(std::atoll(v))) return;
@@ -6325,7 +6800,48 @@ void TestPut(X86Context& ctx) {
         kernel::CallGuest(ctx, kPlayerTeleport, {matrix});
         ctx.ecx = ecx;
         LOGR("put: Player %d put at %.2f %.2f %.2f facing %.0f", who, x, y, z, facing);
+        if (who == 2) g_put_trace = g_frames + 4, PutTrace("right after the test's put");
     }
+}
+
+// The computer partner (companion.cpp) asks a ladder, a ledge or a door whether Player 2 could use it from where he
+// stands: the thing's method +0xAC, which a Player's once-a-frame method asks when the button is pressed (3 is no; the
+// second word: it is what he looks at). His +0x340, the handle of what he could use, was empty at the foot of a
+// ladder Player 1 had climbed for as long as the partner stood there (run after2_streets), so it asks the thing itself,
+// as S2_TEST_SPOT below does. Called from the frame's hook only.
+uint32_t g_could_use[2] = {3, 3};  // the thing's two answers the last time it was asked: plain, and as what he looks at
+bool SecondCouldUse(X86Context& ctx, uint32_t object) {
+    g_could_use[0] = g_could_use[1] = 3;
+    if (!object || !g_second_object || !Whole(object, 0x114)) return false;
+    switch (ClassOf(object)) {
+        case 0x671882A1:  // Ladder
+        case 0xEC32498A:  // Clamber Point (a ledge)
+        case 0x3F4C759C:  // Switch (a door)
+            break;
+        default:
+            return false;
+    }
+    uint32_t self = kernel::R32(object + kClassObject);
+    if (!self || !mem::Spans(self, 0x90)) return false;
+    // (A door whose use is locked, bit 3 of its word +0x46 off, is not asked: it would answer 1, "locked", and the
+    // question itself spends the first Player's key for that door if he has one and unlocks it, whoever asks:
+    // 0xE76CD on. companion.cpp UseLocked.)
+    if (ClassOf(object) == 0x3F4C759C && !(kernel::R32(self + 0x46) & 8)) {
+        g_could_use[0] = g_could_use[1] = 1;
+        return false;
+    }
+    uint32_t methods = kernel::R32(self);
+    if (!methods || !Whole(methods, 0xB0)) return false;
+    uint32_t method = kernel::R32(methods + 0xAC), ecx = ctx.ecx;
+    if (method < 0x10000 || method >= 0x400000) return false;  // (not code of the game)
+    ListAsSecond as(true);
+    ctx.ecx = self;
+    uint32_t plain = kernel::CallGuest(ctx, method, {g_second_object, 0});
+    ctx.ecx = self;
+    uint32_t looking = kernel::CallGuest(ctx, method, {g_second_object, 1});
+    ctx.ecx = ecx;
+    g_could_use[0] = plain, g_could_use[1] = looking;
+    return plain != 3 || looking != 3;
 }
 
 // S2_TEST_SPOT=<frame>,<class id in hex>,<which>[,<who 1 or 2>[,<floor>]]: finds a place from which that player can
@@ -6532,6 +7048,14 @@ void TestHold(X86Context& ctx) {
     }
 }
 }  // namespace game_coop
+
+// A ladder's question "is another climber in the way" (this = the ladder; the asker's handle, his record): see "off
+// the thing he is using".
+X86_EXTERN_FUNC(__imp__sub_000DAD40);
+X86_FUNC(sub_000DAD40) {
+    game_coop::LadderWithoutTheGone(ctx);
+    __imp__sub_000DAD40(ctx, base);
+}
 
 // The story changes "the player's" form by itself at some moments (the end of the prison riot, before the dock: the
 // meter is filled and he becomes the creature; later he is turned back). Three script functions do it, each for the
@@ -6847,6 +7371,61 @@ void TestSend(X86Context& ctx) {
         if (target) RageHand(ctx, g_player_object, target, message);
     }
 }
+// S2_TEST_SEND_AT="<route second>,<class in hex>,<message in hex>,<x>,<z>[,<radius>][/...]": the same, by the clock
+// of the route the test's Player 1 walks (S2_TEST_GHOST): to the object of that class nearest that place, or with a
+// radius to every one of them within it. For what the person did on his route with a weapon, which a route does not
+// hold. (Level 03c: the boards across the way behind the door, which the owner struck down 139 s into his route, and
+// the fire escape, which hangs 2.5 m above the ground until the Breakable at its top is shot: he shot it at 187 s.
+// A test's Player 1 does neither: he was put through the boards, and the ladder stayed up and said no to everybody,
+// runs c3 and u1 to u3. In the runs where it was down, one of the level's men, who came to the top of it, had broken
+// the Breakable by chance.)
+void TestSendAt(X86Context& ctx) {
+    static const char* v = std::getenv("S2_TEST_SEND_AT");
+    static uint32_t done = 0;
+    static uint32_t level = 0;
+    if (!v || !g_player_object) return;
+    if (level != g_player_object) level = g_player_object, done = 0;  // (a new level or a load: once more)
+    const double now = GhostRouteSeconds();
+    if (now < 0) return;
+    int index = 0;
+    for (const char* c = v; c && *c; c = std::strpbrk(c, ";|/") ? std::strpbrk(c, ";|/") + 1 : nullptr, index++) {  // ("/" in a file of cases)
+        float at = 0, x = 0, z = 0, radius = 0;
+        unsigned cls = 0, message = 0;
+        if (index >= 32 || (done >> index & 1) || std::sscanf(c, "%f,%x,%x,%f,%f,%f", &at, &cls, &message, &x, &z, &radius) < 5 || now < at || now > at + 2.0) continue;
+        done |= 1u << index;
+        std::vector<uint32_t> targets;
+        uint32_t nearest = 0;
+        float best = 1e9f;
+        EachObject([&](uint32_t object) {
+            if (ClassOf(object) != cls) return;
+            const float dx = ReadF(object + kPosition) - x, dz = ReadF(object + kPosition + 8) - z, d = dx * dx + dz * dz;
+            if (radius > 0 && d < radius * radius) targets.push_back(object);
+            if (d < best) best = d, nearest = object;
+        });
+        if (radius <= 0 && nearest && best < 9.0f) targets.push_back(nearest);
+        LOGR("test: %.1f s into the route: message %X goes to %zu objects of class %08X at %.1f %.1f (the nearest, %08X, is at %.2f %.2f %.2f, %.2f m from that place)", now, message,
+             targets.size(), cls, x, z, nearest, nearest ? ReadF(nearest + kPosition) : 0.0f, nearest ? ReadF(nearest + kPosition + 4) : 0.0f,
+             nearest ? ReadF(nearest + kPosition + 8) : 0.0f, nearest ? std::sqrt(best) : 0.0f);
+        for (uint32_t target : targets) {
+            // ("Messages" 10000 and 10001 are none: the thing's own method +0xE0 is called with 0 or 1, "your use is
+            // not allowed" and "is allowed". That is how the game locks and unlocks a door or a switch (0xE774B
+            // unlocks one with Player 1's key that way). Message 14, Lock, sent by hand does not lock a Switch:
+            // run d3_door_locked. For the partner at a door that was locked behind Player 1: companion.cpp
+            // UseLocked.)
+            if (message == 0x10000 || message == 0x10001) {
+                const uint32_t self = cls == 0x3F4C759C ? kernel::R32(target + kClassObject) : 0, methods = self ? kernel::R32(self) : 0;
+                const uint32_t method = methods ? kernel::R32(methods + 0xE0) : 0;
+                if (!method) continue;
+                const uint32_t ecx = ctx.ecx, before = kernel::R32(self + 0x46);
+                ctx.ecx = self;
+                kernel::CallGuest(ctx, method, {message & 1});
+                ctx.ecx = ecx;
+                LOGR("test: the use of the thing %08X is %s by its own method (%08X; its word +0x46 was %08X and is %08X)", target,
+                     message & 1 ? "allowed" : "locked", method, before, kernel::R32(self + 0x46));
+            } else RageHand(ctx, g_player_object, target, message);
+        }
+    }
+}
 }  // namespace game_coop
 
 // ---- the arrow above the partner's head, and Player 2's ammunition, on the screen -----------------------------------
@@ -6936,11 +7515,14 @@ void Ui(double) {
     float left = gpu::g_picture[0].load(), top = gpu::g_picture[1].load(), vw = gpu::g_picture[2].load(), vh = gpu::g_picture[3].load();
     if (vw < 16 || vh < 16) return;
     ImDrawList* draw = ImGui::GetForegroundDrawList();
-    AmmoOfSecond(draw, left, top, vw, vh);
-    for (int view = 0; view < 2; view++) {
+    // (the computer partner's Full screen: the picture is Player 1's view alone; the arrow over the partner's head
+    // is all there is of this layer)
+    const bool full = g_full;
+    if (!full) AmmoOfSecond(draw, left, top, vw, vh);
+    for (int view = 0; view < (full ? 1 : 2); view++) {
         float ax = gpu::g_partner_arrow[view].x.load(), ay = gpu::g_partner_arrow[view].y.load();
         if (ax < 0) continue;
-        float x0 = left + vw * 0.5f * float(view), width = vw * 0.5f;
+        float x0 = full ? left : left + vw * 0.5f * float(view), width = full ? vw : vw * 0.5f;
         float cx = x0 + std::clamp(ax, 0.03f, 0.97f) * width, tip = top + std::clamp(ay, 0.06f, 0.97f) * vh;
         float h = vh / 48.0f, w = h * 0.95f, edge = std::max(1.5f, vh / 540.0f);
         ImVec2 a(cx - w, tip - h), b(cx + w, tip - h), c(cx, tip);

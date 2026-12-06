@@ -1,0 +1,12 @@
+# Player 1 in the partner's Full screen: walks forward, d-pad up (first person) at 30 s, looks round and fires,
+# walks, d-pad up again at 44 s (third person). Pictures at 28, 33, 37, 41 and 47 s: in first person his own
+# stand-in body must not stand in front of his camera.
+24 LS 2.0
+30 UP
+32 RSR 0.6
+34 RT 1.0
+36 RSL 1.2
+38 LS 1.5
+40 RSR 0.6
+44 UP
+45 LSD 1.5

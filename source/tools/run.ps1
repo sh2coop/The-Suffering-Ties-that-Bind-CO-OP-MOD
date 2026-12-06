@@ -114,6 +114,8 @@ while (((Get-Date) - $start).TotalSeconds -lt $Seconds) {
     Start-Sleep -Milliseconds 250
 }
 if (-not $p.HasExited -and -not $Keep) { Start-Sleep -Seconds 1; Stop-Process -Id $p.Id -Force; "stopped after $Seconds s (still running: good)" }
+# what the game left in its settings file (a menu page that is accepted saves there), before the player's own are put back
+if ($Name -ne "" -and -not $Keep) { Start-Sleep -Milliseconds 300; Copy-Item $settings (Join-Path $shotDir "settings_after.toml") -Force -ErrorAction SilentlyContinue }
 if (-not $Keep -and (Test-Path $kept)) { Start-Sleep -Milliseconds 300; Move-Item $kept $settings -Force }
 # The run's controller scripts are not left beside the exe: the owner starts this same build by hand, and a script left
 # there played in his game (2026-11-30: load_newest.txt pressed START at 20 s of each of his sessions, and a second

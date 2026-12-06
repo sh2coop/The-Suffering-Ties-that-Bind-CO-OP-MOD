@@ -1,0 +1,12 @@
+# Player 1 jumps onto something from a standstill (the partner's cases `onto`, `onto_full`, `onto_before` and
+# `onto_stick`, scripts\bot_routes.txt). He is put against the side of a thing 0.95 m high in 09a, at
+# 125.06 26.80 197.62, where the randomly pressing Player 1 of run fin3_b09a stood (S2_TEST_PUT, frame 300). He
+# presses the jump button with the stick let go, pushes the stick forward 0.42 s later, when he is above the
+# thing's top, comes down on it, and then steps a metre to his left along it, so that the partner has to come
+# after him.
+#
+# The times are seconds of the session, and the put comes by the game's frames, 17 to 20 s into the session (later
+# the more test games run at once): the script begins at 23 s so that it comes after the put in any case.
+23.0 A 0.10
+23.42 LS 0.5
+24.2 LSL 0.7

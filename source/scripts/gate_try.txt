@@ -1,0 +1,8 @@
+# Player 1 at the first door of 02a, which is locked (put on its spot by S2_TEST_PUT=900,1,253.88,25.00,444.41,180,
+# facing along the wall as a player walking by): he tries it (the game turns him to the door and holds him 2.2 s)
+# and walks on along the wall, the way he faced when he pressed. The partner took that for a door he went through
+# (run f4_b02a). S2_TEST_LOCKED_AS_BEFORE=1 plays it without the partner's knowledge of locked doors.
+# (At 40 s: by then the partner has left the level's CartWheeler alone, which it fires at from 26 to 33 s, and
+# stands by Player 1. In a first try at 33 s it stood in him and the game did not take his press.)
+40.0 X 0.12
+42.6 LSL 1.3

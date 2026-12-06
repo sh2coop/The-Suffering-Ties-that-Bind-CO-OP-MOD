@@ -1,0 +1,4 @@
+# Player 1 at the first door of 02a, which is locked (put on its spot by S2_TEST_PUT=900,1,253.88,25.00,444.41,180):
+# he presses the use button and then stands, so that mark pictures (S2_TEST_MARK_AT, one every 0.4 s) show the whole
+# of his try: the game turns him to the door and holds him 2.2 s, and the leaf stays shut (run gate4).
+33.0 X 0.12

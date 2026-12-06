@@ -1,0 +1,19 @@
+# main menu (shown about 25 s after start): RIGHT, RIGHT, A: Options; RIGHT, A: Gameplay Settings; UP: the focus goes
+# round to the tenth row (Experimental AI); RIGHT: Split screen; RIGHT: Full screen; A accepts (the choice goes into
+# the settings file); Gameplay Settings again: the row must say Full screen; LEFT: Split screen; B cancels; B: main menu.
+# pictures: 40 the page, 42.5 the tenth row, 44.5 Split screen, 46.5 Full screen, 50 Options, 54 the page again,
+# 56.5 the tenth row, 58.5 Split screen, 62 Options, 65 the main menu
+28 RIGHT
+29.5 RIGHT
+31 A
+35 RIGHT
+37 A
+41.5 UP
+43.5 RIGHT
+45.5 RIGHT
+47.5 A
+51 A
+55.5 UP
+57.5 LEFT
+60 B
+63 B

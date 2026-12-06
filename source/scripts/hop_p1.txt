@@ -1,0 +1,15 @@
+# Player 1 hops on the spot just after he has stopped, and then goes on (the partner's cases `hop`, `hop_full` and
+# `hop_before`, scripts\bot_routes.txt). He is put on the street of 03c facing east, at 210.0 31.0 320.6
+# (S2_TEST_PUT, frame 300), backs away to the west for two metres, stops, and presses the jump button a third of a
+# second after the stick is let go: he goes straight up and comes down where he stood. The speed kept with the
+# place is smoothed over 0.15 s: pressed that soon after the stop it still says more than half a metre a second and
+# less than one, which is what made the partner copy the hop as a jump the way he faced, back along his way
+# (pressed 0.15 s after the stop it said 2.1 m/s, and the copy was a jump on along his way: run j1_hop_before).
+# Then he backs on for three metres and stands, so that the partner's way to him leads over the place of the hop.
+#
+# The times are seconds of the session, and the put comes by the game's frames: 17 to 18.3 s into the session when
+# few test games run at once, later than 18.6 s with six (batch j4: the put came after the hop, and none of the
+# three cases tested anything). So the script begins at 22 s.
+22.0 LSD 0.6
+22.91 A 0.10
+25.5 LSD 0.9

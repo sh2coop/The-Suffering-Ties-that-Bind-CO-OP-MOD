@@ -30,6 +30,7 @@ void Ui(double fps);  // coop.cpp
 void Fonts();         // ... the font of Player 2's ammunition, before the first frame
 extern uint32_t g_p2_invert, g_p2_speed;  // Player 2's own look
 extern uint32_t g_mode_setting;  // coop.cpp: 0 off, 1 split screen
+extern uint32_t g_ai_setting;    // coop.cpp: "Experimental AI": 0 off, 1 the computer plays Player 2 in split screen, 2 in its Full screen
 }
 namespace game_menu { extern uint32_t g_invert_pitch; }  // the game's own Invert Pitch Axis, Player 1's, kept between runs (menu.cpp)
 namespace game_view { extern uint32_t g_shape_setting; }  // Display Settings: picture shape (src/game/view.cpp)
@@ -58,6 +59,13 @@ static void GameWindow(void*) { game_coop::Fonts(); }
 // (p2_look_inverted). A file of before is read the old way once: what Player 2 had stays what he has.
 static void LoadMore(const void* table) {
     const toml::table& t = *static_cast<const toml::table*>(table);
+    // (coop = 2 was the computer partner in the builds of 2026-12-06 that were never published: it is the setting
+    // "experimental_ai" now)
+    if (game_coop::g_mode_setting > 1) {
+        game_coop::g_mode_setting = 0;
+        if (!t.contains("experimental_ai")) game_coop::g_ai_setting = 1;
+    }
+    if (game_coop::g_ai_setting > 2) game_coop::g_ai_setting = 0;
     if (t.contains("p2_look_inverted") || !t.contains("p2_invert_look")) return;
     bool swapped = t["p2_invert_look"].value_or(int64_t(0)) != 0, game = game_menu::g_invert_pitch != 0;
     game_coop::g_p2_invert = swapped != game ? 1 : 0;
@@ -74,6 +82,7 @@ const app::GameInfo app::kGame = {
     .missing = L"Put the game in the assets folder: its disc image (.iso), or default.xbe with its folders beside it.",
     .images = {{"default.xbe", "Suffering2"}},  // each recompiled xbe and its exe, for title launches
     .options = {{"picture_shape", nullptr, &game_view::g_shape_setting}, {"coop", nullptr, &game_coop::g_mode_setting},
+                {"experimental_ai", nullptr, &game_coop::g_ai_setting},
                 {"p2_look_inverted", nullptr, &game_coop::g_p2_invert}, {"p2_look_speed", nullptr, &game_coop::g_p2_speed},
                 {"invert_pitch", nullptr, &game_menu::g_invert_pitch}, {"hd_sound", nullptr, &game_hdsound::g_setting},
                 {"p1_character", nullptr, &game_skins::g_p1_body}, {"p2_character", nullptr, &game_skins::g_p2_body}},  // game settings kept in the settings file

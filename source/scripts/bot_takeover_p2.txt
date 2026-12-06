@@ -1,0 +1,4 @@
+# a person picks up controller 2 at 30 s, walks and turns, then leaves it
+30 LS 2.0
+33 RSR 0.5
+35 A 0.15

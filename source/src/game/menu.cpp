@@ -16,6 +16,8 @@
 // these rows (since 2026-11-26: the constructor's hook, below). The main menu's "Co-op" entry opens the page at its
 // Co-op section; Player 2's pause menu opens it as his own page, with his three rows only (his character and his look).
 // (Online co-op was here until 2026-11-27, when the owner dropped it: "I want to abandon online co-op entirely".)
+// The computer partner (companion.cpp) is not on this page: it is "Experimental AI", a tenth row on the game's own
+// Gameplay Settings page (below, "the Gameplay Settings page").
 //
 // How the game's menus work (read from the code; xbox\NOTES.md has the longer account):
 //   - A screen is a widget (base constructor 0x13F010(template)), its children at +0x50 (array), +0x58 (count);
@@ -58,6 +60,8 @@ extern uint32_t g_shape_setting;  // width * 1000 / height of the picture, 0 for
 
 namespace game_coop {             // coop.cpp
 extern uint32_t g_mode_setting;   // 0 off, 1 split screen (kept in the settings file as "coop")
+extern uint32_t g_ai_setting;     // "Experimental AI": 0 off, 1 the computer plays Player 2 in split screen, 2 in its Full screen ("experimental_ai")
+bool SplitPicture();              // the picture is to be two views side by side, by the two settings
 extern uint32_t g_p2_invert, g_p2_speed;  // Player 2's own look: inverted or not, and his speed in per cent
 int Pauser();  // 0 not paused, 1 or 2: whose pause menu is up
 std::string CallersOf(X86Context& ctx);  // (traces)
@@ -228,6 +232,8 @@ int IndexOf(const T (&list)[N], T value) {
 
 // The Co-op row's choice: the saved setting. Split screen takes effect at once (coop.cpp: Player 2 comes in when a
 // level is in play, and is taken out when it is switched off).
+// (the setting: 0 off, 1 split screen. The computer as Player 2 is another setting, "Experimental AI" on the game's
+// Gameplay Settings page, and does not ask what this row says.)
 int CoopChoice() { return game_coop::g_mode_setting == 1 ? kSplit : kOff; }
 void SetCoop(int choice) { game_coop::g_mode_setting = choice == kSplit ? 1 : 0; }
 
@@ -366,13 +372,15 @@ std::string Help() {
         return "Player 2's own settings. Go down to choose your character and how you look around. Nothing here changes Player 1.";
     switch (row) {
         case kShape:
-            return game_coop::g_mode_setting == 1 ? "The picture's shape. Split screen is on: the picture fills the whole screen whatever is chosen here."
-                                                  : "The picture's shape. Automatic is the screen's own; another leaves bars at the sides or above and below.";
+            return game_coop::SplitPicture() ? "The picture's shape. Split screen is on: the picture fills the whole screen whatever is chosen here."
+                                             : "The picture's shape. Automatic is the screen's own; another leaves bars at the sides or above and below.";
         case kSection:
             if (g_section == 2) return "Sound: HD sound. Left or right goes to the other settings.";
             return g_section ? "Co-op: two players on this PC. Left or right goes to the other settings."
                              : "Display: resolution, window, picture shape and frame rate. Left or right goes to the other settings.";
         case kCoop:
+            if (game_coop::g_ai_setting)
+                return "Experimental AI is on (Options, Gameplay Settings): the computer plays Player 2, whatever is chosen here.";
             return "Split screen: two players on this PC, side by side. Player 2 uses the second controller.";
         case kHd: {
             HdState hd = ReadHd();
@@ -448,7 +456,7 @@ void Step(int row, int dir) {
             if (now && !ReadHd().whole) gpu::texturedumper::StartHdMaker();
             break;
         }
-        case kCoop: SetCoop(CoopChoice() == kOff ? kSplit : kOff); break;
+        case kCoop: SetCoop((CoopChoice() + dir + kCoops) % kCoops); break;
         case kSection: g_section = (g_section + dir + kSections) % kSections; break;
         case kHdSound:
             game_hdsound::g_setting = game_hdsound::g_setting ? 0 : 1;
@@ -1148,6 +1156,226 @@ X86_FUNC(sub_0014AE60) {
     uint32_t menu = ctx.ecx;
     __imp__sub_0014AE60(ctx, base);
     if (uint32_t entry = kernel::R32(menu + game_menu::kBrightnessEntry)) game_menu::SetText(ctx, entry, "Display and Co-op");
+}
+
+// ---- the Gameplay Settings page: "Experimental AI" ---------------------------------------------------------------
+// The owner, 2026-12-06, of the computer partner (companion.cpp): "the setting should be in the gameplay menu as
+// experimental ai, and have the option to shut splitscreen off". The game's own Gameplay Settings page (Options,
+// second entry; constructor 0x148D30, methods 0x341578) has nine rows, two sliders and seven rows of choices:
+//   - A row is a box (0x140790(template), methods 0x340F30: a button with the row's label and a list of choices,
+//     the list at +0xC0, their number at +0xC8, the chosen one's number at +0xCC; its input 0x13F410 steps through
+//     them with left and right and plays the menu's sound; +0x60 is who is told of a change, the page's +0x68).
+//     Its choices are text widgets of their own, shown one at a time (0x13F500(choice) adds one to the box and to
+//     the box's screen, 0x13F390(number) chooses). In front of each box in the page's list of children stands a
+//     helper (0x141730(template, box), methods 0x341120; its template is the page's property 0x31, one for all).
+//   - The page keeps the boxes at +0x78 to +0x98 (the listener 0x1489E0 knows a row by its box and leaves any
+//     other alone), a copy of the game's options at +0x100, and takes the copy to the game when A is pressed
+//     (0x148AE0, from its once-a-frame method 0x149FF0); B forgets it. Up and down are the menu system's own
+//     (0x13C9D0: through the children that can take the focus, in their order, round and round).
+//   - The rows' strings come from their templates a few frames after the page is made.
+// The tenth row is made the same way, from the last row's own templates (Checkpoints, itself a row of three
+// choices), where the last row stood: "Experimental AI" with Off, Split screen and Full screen. The nine rows were
+// 33.6 apart and filled the page from the title to the button line, so they move together to make room: the two
+// sliders 5 up, the rows of choices 30.0 apart from there down. Like the page's own rows it is taken when A is
+// pressed and forgotten with B; it is kept in the settings file as "experimental_ai" (coop.cpp g_ai_setting).
+// S2_MENU_TRACE=1: every child of the page with its place, as the game made it and as it is left.
+namespace game_menu {
+namespace {
+constexpr uint32_t kGameplayMethods = 0x341578, kBoxMethods = 0x340F30, kHelperMethods = 0x341120;
+constexpr uint32_t kBoxCtor = 0x140790, kBoxAdd = 0x13F500, kBoxChoose = 0x13F390, kHelperCtor = 0x141730;
+constexpr uint32_t kBoxListener = 0x60, kBoxChoices = 0xC0, kBoxCount = 0xC8, kBoxChosen = 0xCC;
+constexpr uint32_t kFirstBox = 0x78, kLastBox = 0x98, kPageListener = 0x68, kHelperProperty = 0x31;
+constexpr int kAiChoices = 3;
+constexpr float kAiWider = 16.0f;
+constexpr const char* kAiLabel = "Experimental AI";
+constexpr const char* kAiNames[kAiChoices] = {"Off", "Split screen", "Full screen"};
+struct Gameplay {
+    uint32_t screen = 0, box = 0, choices[kAiChoices] = {};
+};
+Gameplay g_gameplay;
+
+std::string TextOf(uint32_t w) {
+    std::string out;
+    if (!w || !mem::Spans(w, kTextId + 4)) return out;
+    uint32_t at = kernel::R32(w + kString), size = kernel::R32(w + kStringSize);
+    if (!at || !size || size > 200 || !mem::IsCommitted(at + size * 2)) return out;
+    for (uint32_t k = 0; k + 1 < size; k++) {
+        uint16_t c = kernel::R16(at + k * 2);
+        if (!c) break;
+        out += c < 128 ? char(c) : '?';
+    }
+    return out;
+}
+void DumpGameplay(uint32_t screen, const char* when) {
+    static const bool trace = std::getenv("S2_MENU_TRACE") != nullptr;
+    if (!trace || !mem::Spans(screen, 0x160)) return;
+    uint32_t children = kernel::R32(screen + kChildren), count = kernel::R32(screen + kCount);
+    LOGI("menu: Gameplay Settings %08X %s: template %08X, %u children, focus %u", screen, when, kernel::R32(screen + kTemplate), count, kernel::R32(screen + 8));
+    for (uint32_t i = 0; children && i < count && i < 80; i++) {
+        uint32_t w = kernel::R32(children + i * 4);
+        if (!w || !mem::Spans(w, 0xE0)) continue;
+        std::string member;
+        for (uint32_t off = 0x70; off < 0x100; off += 4)
+            if (kernel::R32(screen + off) == w) {
+                char one[16];
+                std::snprintf(one, sizeof one, " +%X", off);
+                member += one;
+            }
+        std::string more;
+        if (kernel::R32(w) == kBoxMethods) {
+            uint32_t list = kernel::R32(w + kBoxChoices), n = kernel::R32(w + kBoxCount);
+            char one[80];
+            std::snprintf(one, sizeof one, " box: %u choices, chosen %d:", n, int32_t(kernel::R32(w + kBoxChosen)));
+            more += one;
+            for (uint32_t k = 0; list && k < n && k < 8; k++) {
+                std::snprintf(one, sizeof one, " %08X", kernel::R32(list + k * 4));
+                more += one;
+            }
+        }
+        LOGI("menu:   child %2u %08X methods %08X template %08X state %u at %.1f %.1f size %.1f x %.1f%s \"%s\"%s", i, w, kernel::R32(w), kernel::R32(w + kTemplate),
+             kernel::R32(w + kState), ReadF(w + kX), ReadF(w + kY), ReadF(w + kW), ReadF(w + kH), member.c_str(), TextOf(w).c_str(), more.c_str());
+    }
+}
+
+// The row's words: put again whenever they are not ours (the templates' own strings come some frames after the page
+// is made: "Checkpoints", and the words of its choices)
+void GameplayTexts(X86Context& ctx) {
+    Gameplay& g = g_gameplay;
+    if (!g.screen || !g.box || !mem::Spans(g.box, 0xE0)) return;
+    if (TextOf(g.box) != kAiLabel) SetText(ctx, g.box, kAiLabel);
+    for (int k = 0; k < kAiChoices; k++)
+        if (g.choices[k] && mem::Spans(g.choices[k], 0xBC) && TextOf(g.choices[k]) != kAiNames[k]) SetText(ctx, g.choices[k], kAiNames[k]);
+}
+
+void BuildGameplay(X86Context& ctx, uint32_t screen) {
+    g_gameplay = {};
+    if (!mem::Spans(screen, 0x160) || kernel::R32(screen) != kGameplayMethods) return;
+    DumpGameplay(screen, "as the game made it");
+    // the nine rows by their boxes, from the top down
+    struct Row {
+        uint32_t box;
+        float was, now;
+    };
+    std::vector<Row> rows;
+    for (uint32_t off = kFirstBox; off <= kLastBox; off += 4) {
+        uint32_t b = kernel::R32(screen + off);
+        if (!b || !mem::Spans(b, 0xE0) || kernel::R32(b) != kBoxMethods) {
+            LOGW("menu: the Gameplay Settings page is not built as expected (+%X is %08X): no Experimental AI row", off, b);
+            return;
+        }
+        rows.push_back({b, ReadF(b + kY), 0});
+    }
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.was < b.was; });
+    const Row last = rows.back();
+    uint32_t list = kernel::R32(last.box + kBoxChoices), n = kernel::R32(last.box + kBoxCount);
+    uint32_t first_choice = list && n && n <= 8 && mem::IsCommitted(list + 4) ? kernel::R32(list) : 0;
+    uint32_t helper_at = Property(ctx, kernel::R32(screen + kTemplate), kHelperProperty);
+    uint32_t helper_tmpl = helper_at ? kernel::R32(helper_at) : 0;
+    float step = (last.was - rows.front().was) / float(rows.size() - 1);
+    if (!first_choice || !mem::Spans(first_choice, 0xBC) || step < 20.0f || step > 60.0f) {
+        LOGW("menu: the Gameplay Settings page is not built as expected (the last row has %u choices, the rows are %.1f apart): no Experimental AI row", n, step);
+        return;
+    }
+    uint32_t box_tmpl = kernel::R32(last.box + kTemplate), choice_tmpl = kernel::R32(first_choice + kTemplate);
+    // Where the rows go: the first two (the sliders, which are taller than a line of text) keep their distance and
+    // go 5 up; the others share what is left down to the place of the old last row, which the new row takes.
+    constexpr float kUp = 5.0f;
+    rows[0].now = rows[0].was - kUp, rows[1].now = rows[1].was - kUp;
+    float apart = (last.was - rows[1].now) / float(rows.size() - 1);
+    for (size_t i = 2; i < rows.size(); i++) rows[i].now = rows[1].now + apart * float(i - 1);
+    // everything that stands in a row (its box, its choices, its slider) moves with it; the title, the button line
+    // and the helpers (which are as large as the page) stay
+    uint32_t children = kernel::R32(screen + kChildren), count = kernel::R32(screen + kCount);
+    int moved = 0;
+    for (uint32_t i = 0; children && i < count && i < 80; i++) {
+        uint32_t w = kernel::R32(children + i * 4);
+        if (!w || !mem::Spans(w, 0xBC) || kernel::R32(w) == kHelperMethods) continue;
+        float y = ReadF(w + kY);
+        for (const Row& r : rows)
+            if (y >= r.was - 0.5f && y < r.was + 12.0f) {
+                WriteF(w + kY, y + (r.now - r.was));
+                moved++;
+                break;
+            }
+    }
+    // the new row: a box as the last row's, three choices as its choices, a helper as every row has
+    uint32_t box = kernel::CallGuest(ctx, kAlloc, {0, 0xE0});
+    if (!box) return;
+    ThisCall(ctx, kBoxCtor, box, {box_tmpl});
+    kernel::W32(box + kBoxListener, screen + kPageListener);
+    WriteF(box + kY, last.was);
+    ThisCall(ctx, kAddChild, screen, {box});
+    Gameplay g;
+    g.screen = screen, g.box = box;
+    for (int k = 0; k < kAiChoices; k++) {
+        uint32_t t = kernel::CallGuest(ctx, kAlloc, {0, 0xBC});
+        if (!t) break;
+        ThisCall(ctx, kTextCtor, t, {choice_tmpl});
+        // (A choice's words are centred in its widget, and the row's two arrows stand at the widget's edges. The
+        // game's choices are a word of two or three letters; "Split screen" all but fills the widget, with the
+        // arrows touching its first and last letter: run gp_ai1. This row's choices are 16 wider on each side.)
+        WriteF(t + kX, ReadF(t + kX) - kAiWider);
+        WriteF(t + kW, ReadF(t + kW) + 2 * kAiWider);
+        WriteF(t + kY, last.was);
+        ThisCall(ctx, kBoxAdd, box, {t});
+        g.choices[k] = t;
+    }
+    if (helper_tmpl) {
+        uint32_t helper = kernel::CallGuest(ctx, kAlloc, {0, 0xFC});
+        if (helper) ThisCall(ctx, kHelperCtor, helper, {helper_tmpl, box});
+    }
+    uint32_t now = std::min<uint32_t>(game_coop::g_ai_setting, kAiChoices - 1);
+    if (kernel::R32(box + kBoxCount) == uint32_t(kAiChoices)) ThisCall(ctx, kBoxChoose, box, {now});
+    g_gameplay = g;
+    GameplayTexts(ctx);
+    LOGI("menu: Gameplay Settings: the Experimental AI row is in (box %08X from template %08X, %u choices from template %08X, helper template %08X; it shows %s). %d widgets of the nine rows moved: "
+         "the rows were %.1f apart from %.1f to %.1f, the rows of choices are %.1f apart now from %.1f to %.1f",
+         box, box_tmpl, kernel::R32(box + kBoxCount), choice_tmpl, helper_tmpl, kAiNames[now], moved, step, rows.front().was, last.was, apart, rows[2].now, last.was);
+    DumpGameplay(screen, "with the new row");
+}
+
+// A is pressed on the page: its own values go to the game, and the row's choice becomes the setting
+void TakeGameplay(uint32_t screen) {
+    Gameplay& g = g_gameplay;
+    if (!g.screen || screen != g.screen || !g.box || !mem::Spans(g.box, 0xE0)) return;
+    uint32_t chosen = kernel::R32(g.box + kBoxChosen);
+    if (chosen >= uint32_t(kAiChoices)) return;
+    if (chosen == game_coop::g_ai_setting) {
+        LOGI("menu: Gameplay Settings accepted: Experimental AI stays %s", kAiNames[chosen]);
+        return;
+    }
+    LOGR("menu: Experimental AI is now %s (was %s)", kAiNames[chosen], kAiNames[std::min<uint32_t>(game_coop::g_ai_setting, kAiChoices - 1)]);
+    game_coop::g_ai_setting = chosen;
+    app::Save();
+}
+}  // namespace
+}  // namespace game_menu
+X86_EXTERN_FUNC(__imp__sub_00148D30);
+X86_EXTERN_FUNC(__imp__sub_00149FF0);
+X86_EXTERN_FUNC(__imp__sub_00148AE0);
+X86_EXTERN_FUNC(__imp__sub_00148940);
+X86_FUNC(sub_00148D30) {  // the Gameplay Settings page's constructor (this, template)
+    uint32_t screen = ctx.ecx;
+    __imp__sub_00148D30(ctx, base);
+    uint32_t eax = ctx.eax, ecx = ctx.ecx;
+    game_menu::BuildGameplay(ctx, screen);
+    ctx.eax = eax, ctx.ecx = ecx;
+}
+X86_FUNC(sub_00149FF0) {  // ... once a frame (this)
+    if (ctx.ecx && ctx.ecx == game_menu::g_gameplay.screen) {
+        uint32_t ecx = ctx.ecx;
+        game_menu::GameplayTexts(ctx);
+        ctx.ecx = ecx;
+    }
+    __imp__sub_00149FF0(ctx, base);
+}
+X86_FUNC(sub_00148AE0) {  // ... A is pressed: the page's values are taken (this)
+    game_menu::TakeGameplay(ctx.ecx);
+    __imp__sub_00148AE0(ctx, base);
+}
+X86_FUNC(sub_00148940) {  // ... its destructor (this): the row goes with the page's other children
+    if (ctx.ecx == game_menu::g_gameplay.screen) game_menu::g_gameplay = {};
+    __imp__sub_00148940(ctx, base);
 }
 
 // ---- even spacing between letters -----------------------------------------------------------------------------

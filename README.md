@@ -75,6 +75,22 @@ menu is Player 1's, the other one is Player 2's.
 - Either player can pause; the pause menu says who did, and that player uses it.
 - The game's own difficulty: enemies are as tough as with one player, and the players cannot hurt each other.
 
+### Experimental AI: the computer as Player 2
+
+Nobody there for the second controller? *Options, Gameplay Settings, Experimental AI* lets the computer play
+Player 2. It is on whenever that row is not Off, whatever the Co-op row says.
+
+- **Split screen**: the two views side by side, as with a person. Whoever picks up the second controller plays
+  Player 2 himself; ten seconds after it was last touched the computer plays again.
+- **Full screen**: Player 1 has the whole picture, as when he plays alone, and the partner plays along beside him
+  with an orange arrow over his head. (A second controller is left alone in this mode.)
+- The partner goes where Player 1 went: he jumps, drops, crouches and climbs ladders and ledges where Player 1
+  did, and goes through a door Player 1 opened. He fights what attacks either player with the weapon he has in
+  hand (with empty hands he stays out of the fight, at Player 1's side), and is put beside Player 1 when he is
+  left behind or cannot get on.
+- It is experimental. He does not change into the creature, does not throw anything and does not choose his
+  weapons, and he only knows the ground Player 1 has walked.
+
 There is no online play: it was tried and taken out again, split screen is the co-op of this port.
 
 ## HD textures and HD sound (optional)

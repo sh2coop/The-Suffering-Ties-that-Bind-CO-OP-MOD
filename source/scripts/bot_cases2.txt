@@ -1,0 +1,33 @@
+# The computer partner (src\game\companion.cpp) in the game's special situations
+#   hold: a Mainliner's hold on Player 2 staged with the game's own routines (S2_TEST_HOLD): it must press its way out
+#   ride: the truck ride of chapter 10: it rests while its half is the passenger's seat
+#   exit: the owner's 03a save, the level's exit set off: it comes back in 03b and plays on
+#   soak: the owner's 03b save, then Player 1 in random play for four minutes
+#   takeover: a person's controller 2 is used at 30 s: the person plays, and the computer again 10 s after the last press
+#   <name>_full: the same in the partner's Full screen (S2_COOP_BOT=2). takeover_full: a second controller is
+#          left alone there, the computer goes on playing. ride and ride_full write window pictures
+#          (S2_TEST_MARK_AT: copy them from out/hunt/logs/<session>_pictures at once)
+#   melee:  level 02a, where the players carry a melee weapon and a gun. The partner presses Y five seconds into
+#          the level (S2_TEST_BOT_Y, a frame of its own) and has the melee weapon in hand, and a Mainliner is made
+#          2 m in front of Player 1 (S2_COOP_ENEMY, in the tunnel: a place beside or behind a turned Player 2 can
+#          be outside it, and the Mainliner falls out of the level). It goes up to it, hits it and takes health off
+#          it ("a Mainliner is hurt by Player 2"). melee_full: the same in the Full screen
+#   melee_wait: the Mainliner 3 m off, over ground nobody has walked: it waits for it to come and gives it up
+#          after twelve seconds; the level's own creature (which takes nothing from anybody's hits, and walks the
+#          ceiling) may bring the partner over to it
+#   melee_hands: level 01a, where the players begin with nothing in hand, and a Mainliner made near the partner
+#          once the level's opening scene is over (frame 4500): with nothing in its hands it does not fight, it
+#          stays with Player 1 ("it has nothing in its hands")
+hold   | 03_Streets_South\03c_Streets        | 70  |  |  | S2_COOP_BOT=1;S2_TEST_GOD=1;S2_TEST_HOLD=1800,2,400 |
+ride   | 04_Streets_East\04a_Truck_Chase     | 90  | scripts\cab_gun_p1.txt |  | S2_COOP_BOT=1;S2_TEST_FLAGS=1;S2_TEST_MARK_AT=30,45,60,75,85;S2_PICTURE_SECONDS=0 |
+exit   | 03_Streets_South\03b_Streets        | 110 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_COOP_EXIT=2400 | AF193706C41C
+soak   | 03_Streets_South\03b_Streets        | 270 | scripts\soak_long_p1.txt |  | S2_COOP_BOT=1 | 23D3CB02DF04
+takeover | 03_Streets_South\03c_Streets      | 70  |  | scripts\bot_takeover_p2.txt | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+hold_full | 03_Streets_South\03c_Streets        | 70  |  |  | S2_COOP_BOT=2;S2_TEST_GOD=1;S2_TEST_HOLD=1800,2,400 |
+ride_full | 04_Streets_East\04a_Truck_Chase     | 90  | scripts\cab_gun_p1.txt |  | S2_COOP_BOT=2;S2_TEST_FLAGS=1;S2_TEST_MARK_AT=30,45,60,75,85;S2_PICTURE_SECONDS=0 |
+exit_full | 03_Streets_South\03b_Streets        | 110 | scripts\load_newest.txt |  | S2_COOP_BOT=2;S2_COOP_EXIT=2400 | AF193706C41C
+takeover_full | 03_Streets_South\03c_Streets      | 70  |  | scripts\bot_takeover_p2.txt | S2_COOP_BOT=2;S2_TEST_GOD=1 |
+melee       | 02_Streets_North\02a_Tunnels_to_Apt | 75 |  |  | S2_COOP_BOT=1;S2_TEST_GOD=1;S2_BOT_TRACE=1;S2_TEST_BOT_Y=300;S2_COOP_ENEMY=900,0,2 |
+melee_full  | 02_Streets_North\02a_Tunnels_to_Apt | 75 |  |  | S2_COOP_BOT=2;S2_TEST_GOD=1;S2_BOT_TRACE=1;S2_TEST_BOT_Y=300;S2_COOP_ENEMY=900,0,2 |
+melee_wait  | 02_Streets_North\02a_Tunnels_to_Apt | 75 |  |  | S2_COOP_BOT=1;S2_TEST_GOD=1;S2_BOT_TRACE=1;S2_TEST_BOT_Y=300;S2_COOP_ENEMY=900,0,3 |
+melee_hands | 01_Harbor\01a_Harbor_Base | 130 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1;S2_BOT_TRACE=1;S2_COOP_ENEMY=4500,0,-4,2 |

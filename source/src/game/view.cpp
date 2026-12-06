@@ -98,7 +98,7 @@ void SetSplit(bool on) { g_share = on ? 0.5f : 1.0f; }
 uint32_t g_shape_setting = 0;
 }  // namespace game_view
 namespace game_coop {
-extern uint32_t g_mode_setting;  // 0 off, 1 split screen (coop.cpp)
+bool SplitPicture();  // coop.cpp: the picture is to be two views side by side, by the settings
 }
 namespace game_view {
 
@@ -109,7 +109,7 @@ float Wanted() {
         return v ? float(std::atof(v)) : 0.0f;
     }();
     float a = forced;
-    bool split = game_coop::g_mode_setting == 1;
+    bool split = game_coop::SplitPicture();  // (two people, or the computer partner in split screen; not in its Full screen)
     if (a <= 0 && g_shape_setting && !split) a = float(g_shape_setting) / 1000.0f;
 #ifdef _WIN32
     if (a <= 0 && split) {  // (the window's picture area; not while it is minimized)

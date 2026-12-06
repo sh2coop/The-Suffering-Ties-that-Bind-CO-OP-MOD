@@ -1,0 +1,40 @@
+# The computer partner (src\game\companion.cpp) as Player 2, Player 1 in random play, levels started directly
+# (tools\matrix.ps1 -Cases scripts\bot_cases.txt -Name bot). Player 1 cannot die (S2_TEST_GOD) so the runs last.
+b00a | 00_Prison_Riot\00a_Prison_Riot                | 170 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+b01a | 01_Harbor\01a_Harbor_Base                     | 130 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+b02a | 02_Streets_North\02a_Tunnels_to_Apt           | 130 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+b03c | 03_Streets_South\03c_Streets                  | 130 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+b05b | 05_Prison_Admissions\05b_Prison_Kitchen       | 130 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+b09a | 09_Slums_Grouphome\09A_Slums_Grouphome        | 130 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+# the same in the partner's Full screen (S2_COOP_BOT=2: Player 1 has the whole picture)
+b03c_full | 03_Streets_South\03c_Streets                  | 130 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=2;S2_TEST_GOD=1 |
+b05b_full | 05_Prison_Admissions\05b_Prison_Kitchen       | 130 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=2;S2_TEST_GOD=1 |
+# the game's other ten levels, started directly, in both modes (the level's start is what matters most here: where
+# Player 2 is made, the step out of Player 1's place, and what the scene a level begins with leaves behind)
+b02b | 02_Streets_North\02b_Apartment                | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+b03a | 03_Streets_South\03a_Streets                  | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+b02c | 02_Streets_North\02c_Tunnels_to_Harbor        | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+b01b | 01_Harbor\01b_Harbor_Return                   | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+b05  | 05_Prison_Admissions\05_Prison_Admissions     | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+b06  | 06_Prison_Cellblock\06_Cellblock              | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+b07a | 07_Prison_Industry\07a_Industry               | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+b07b | 07_Prison_Industry\07b_Industry               | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+b08  | 08_Drowningpool\08_Drowningpool               | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+b09b | 09_Slums_Grouphome\09B_Slums_Grouphome        | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1 |
+b02b_full | 02_Streets_North\02b_Apartment                | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=2;S2_TEST_GOD=1 |
+b03a_full | 03_Streets_South\03a_Streets                  | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=2;S2_TEST_GOD=1 |
+b02c_full | 02_Streets_North\02c_Tunnels_to_Harbor        | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=2;S2_TEST_GOD=1 |
+b01b_full | 01_Harbor\01b_Harbor_Return                   | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=2;S2_TEST_GOD=1 |
+b05_full  | 05_Prison_Admissions\05_Prison_Admissions     | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=2;S2_TEST_GOD=1 |
+b06_full  | 06_Prison_Cellblock\06_Cellblock              | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=2;S2_TEST_GOD=1 |
+b07a_full | 07_Prison_Industry\07a_Industry               | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=2;S2_TEST_GOD=1 |
+b07b_full | 07_Prison_Industry\07b_Industry               | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=2;S2_TEST_GOD=1 |
+b08_full  | 08_Drowningpool\08_Drowningpool               | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=2;S2_TEST_GOD=1 |
+b09b_full | 09_Slums_Grouphome\09B_Slums_Grouphome        | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=2;S2_TEST_GOD=1 |
+# b02b_wall_before: the apartment as it was before the partner watched whether it gets nearer to an enemy it goes
+# up to (S2_TEST_BOT_WALL_AS_BEFORE=1). A CartWheeler stands behind a wall of the room the randomly pressing
+# Player 1 walks in. The partner, a melee weapon in its hand, pushed at that wall and stepped to the side every
+# second and a half, a fifth of its moving time (runs lev_b02b, lev_b02b_full, k1_w_old1, k2_w_old1; in one game
+# of five the two never met there). With the watch (b02b, b02b_full): "cannot get nearer ...: something is
+# between them", and it stays with Player 1 until that enemy has moved (runs k3_w_new1, k3_w_new2).
+b02b_wall_before | 02_Streets_North\02b_Apartment         | 150 | scripts\monkey2_p1.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1;S2_TEST_BOT_WALL_AS_BEFORE=1 |

@@ -40,6 +40,9 @@ namespace game_coop {
 void Controller2(input::Pad& p);  // coop.cpp
 bool SecondStart();               // Player 2 is pressing START: the pause is both players'
 void SecondLook(input::Pad& p);   // Player 2's own look settings, on his right stick
+bool PartnerPad(input::Pad& p);   // companion.cpp: the computer partner's presses as controller 2
+void GhostPad(input::Pad& p);     // ghost.cpp (tests): controller 1 walks a recorded route
+void FirstPad(const input::Pad& p);  // companion.cpp: what Player 1 pushes, for the computer partner to see
 bool InLevel();                   // a level is in play
 bool PausedBySecond();            // the pause menu is up and Player 2 opened it: it is his to use
 input::Pad SecondRaw();
@@ -240,7 +243,7 @@ void Hook(int port, input::Pad& p) {
             for (const Press& s : script2)
                 if (t >= s.at && t < s.at + s.len) Apply(s.buttons, p);
         }
-        game_coop::SecondLook(p);
+        if (!game_coop::PartnerPad(p)) game_coop::SecondLook(p);  // the computer partner plays, unless a person does (companion.cpp)
         game_coop::Controller2(p);  // co-op takes Player 2's teleport hold, START and BACK for itself
         return;
     }
@@ -264,6 +267,8 @@ void Hook(int port, input::Pad& p) {
 #ifdef _WIN32
     Keyboard(p);
 #endif
+    game_coop::GhostPad(p);
+    game_coop::FirstPad(p);
     if (game_coop::PausedBySecond()) {  // Player 2's pause menu: his controller is the menu's, Player 1 waits
         bool connected = p.connected;
         p = game_coop::SecondRaw();

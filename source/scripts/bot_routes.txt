@@ -1,0 +1,230 @@
+# The computer partner (src\game\companion.cpp) behind a Player 1 who walks the owner's own routes (src\game\ghost.cpp,
+# tools\route.py): tools\matrix.ps1 -Cases scripts\bot_routes.txt -Name <name> -AtOnce 3
+#   building: the owner's 03b save, then his 415 s through the three floors of the building it begins in (stairs, a
+#             drop off the balcony, doors), out through its door
+#   streets:  the same save, put 388 s into that route (just before the door), then his 245 s through the streets
+#             behind it: a jump over a gap, doors, the seat that starts the scene, a ledge, a ladder twice, jumps from
+#             roof to roof, to the level's end
+#   building_nf, streets_nf: the same two with S2_BOT_NO_FIGHT: the partner only follows (what following alone is like)
+#   cal:      the partner measures how Player 2 answers his sticks (S2_BOT_CAL)
+#   cal2:     the same for the left stick at angles to the view: which way of going each angle gives, how fast, what
+#             a slow sweep through the changes costs, and how far a jump goes with the stick askew (S2_BOT_CAL=2)
+#   building_clean, streets_clean: following alone, without what the test itself adds: nothing hurts either player
+#             (S2_TEST_GOD=2), and when the test's Player 1 is put back on his route the partner goes with him
+#             (S2_TEST_GHOST_PAIR); with the partner's line four times a second. building_clean has no creatures
+#             (S2_TEST_PEACE). streets_clean has them: the story scene at the seat never ends without the level's
+#             creatures. Its Player 1 does not fight, so after the scene the level's people stand round him and
+#             hit him without end, and a ladder refuses a player with somebody between his head and it: for the
+#             doors, the ledge and the ladder of the streets, the cases below.
+#   uses:     level 03c by itself, the streets route from after the scene to its end (the door at 136.7 s, the jump
+#             onto the ledge at 147.4 s, the ladder at 189.1 and 196.2 s, the roofs), without creatures and
+#             without the level's people (S2_TEST_PEACE=2). door, ledge, ladder: the same, begun a few seconds
+#             before that one thing, for a quick look at it
+#   door_open: the door case with the partner let go sooner (S2_BOT_HOLD): it comes to the door while it still
+#             stands open from Player 1, and must walk through without pressing (a press there was taken
+#             for a use from the far side: the game carried it back out and shut the door, run y1_uses)
+#   door_locked: the door case with the door locked behind Player 1 (its own method for it, called by the test
+#             2.9 s after his press, when it has shut: "message" 10000 of S2_TEST_SEND_AT): the partner comes
+#             to it shut, must not try it, and is put beside Player 1 at once ("is locked now")
+#   arrive:   level 03c from its start: Player 1 walks the streets route off the landing the level begins on, and
+#             Player 2 is put on the landing's outer edge with the railing between him and everything else
+#             (S2_TEST_PUT at frame 330: the place a level change set him down on in run z3_streets_clean; a body
+#             cannot leave it toward Player 1's way, and it sinks and is set back up three times a second there).
+#             The partner must notice within a second that it gets nowhere and be put beside Player 1.
+#             arrive_before: the same with its measure as it was until 2026-12-06 (S2_TEST_BOB_AS_BEFORE=1: every
+#             moment "in the air" began the measure anew; it pushed there for 25 s). arrive_last: that old measure
+#             with the last resort of four seconds' pushing alone (=2: "has pushed for four seconds and is
+#             where it was"). arrive_place: that old measure with the last resort by place alone (=3: "has not
+#             got away from one place for five seconds")
+#   pocket:   level 03c from its start, and something in the partner's way that only its stick knows of
+#             (S2_TEST_BOT_POCKET: two walls that meet a hand's breadth beside the line Player 1 walked, where
+#             he runs straight at 214.0 313.8, 30 s into the route). The partner slides into the corner and
+#             cannot get on while he runs on. It must go through its steps of getting unstuck once and be put
+#             beside him ("stuck at ...: teleports"). pocket_before: its getting unstuck as it was before
+#             (S2_TEST_STUCK_AS_BEFORE=1): the step back, the last of them, counts as "getting on again"
+#             because Player 1's way has grown, and the round begins anew for as long as he runs
+#   slide:    the same place, and a body on his very line (the fourth value 1): the partner's push along his
+#             way comes to nothing and within 0.3 m of his line it slides off sideways, what a creature on his
+#             line did to it in run z6_building (8.7 s on the spot). Keeping to his line must give up after a
+#             good second ("the line Player 1 walked does not get it on"), the steps follow, and it is put
+#             beside him. slide_before: as it was before (S2_TEST_STUCK_AS_BEFORE=1)
+#   ladder_old: the ladder case as before 2026-12-06 (S2_COOP_OLD_LADDER): the game saves its checkpoint as Player 1
+#             steps off the top, Player 2 is taken out for the save while he is on the ladder and stays on its
+#             list of climbers, and the next question to the ladder stops the game (run w1_ladder)
+#   ladder_tp, ladder_tp_old: the partner teleports to Player 1 from the middle of its first climb
+#             (S2_BOT_TEST_LADDER_TELEPORT), with the fix and as before it: whether the ladder takes Player 1 the
+#             second time, at 196.2 s (as before, it kept Player 2 on its list of climbers)
+#   crouch:   the corridor at a walk, twice there and back (scripts\routes\03b_crouch.txt), and Player 1 crouches from
+#             the middle of one length to the middle of the next (S2_TEST_GHOST_CROUCH): the partner crouches where
+#             he crouched and stands up where he stood up
+#   toandfro: Player 1 runs the top floor's corridor there and back six times (scripts\routes\03b_toandfro.txt), the
+#             partner behind him: each time he turns back it stands in his way. toandfro_solid: the same with the
+#             players stopping each other, as they do when a person plays Player 2 (S2_BOT_SOLID)
+#   <name>_full: the same case in the partner's Full screen (S2_COOP_BOT=2; the setting experimental_ai = 2):
+#             Player 1 has the whole picture and the partner plays along under it (coop.cpp Rects). It must
+#             follow, climb and take doors as in split screen
+#   change_full, change_split: the owner's 03b save, Player 1 changes into the creature 46.5 s into the game
+#             (scripts/audit_load_transform.txt, S2_TEST_METER): in the Full screen the creature's red picture
+#             covers the whole screen, in split screen his half only. With window pictures (S2_TEST_MARK_AT:
+#             copy them from out/hunt/logs/<session>_pictures at once, only the newest sessions keep theirs)
+#   start:    level 03c from its start with the owner's streets route. While the computer plays Player 2 he is
+#             made in Player 1's own place: the partner must follow him off the landing without being put
+#             anywhere. start_before: made a metre to his right as before (S2_TEST_SPAWN_AS_BEFORE=1), which is
+#             outside the landing's railing: "cannot walk straight to Player 1's way ...: teleports to him"
+#   stand:    level 03c from its start, and Player 1 stands still: the partner's step out of his place. To his
+#             right, where the railing is in its way after half a metre, then back along the railing: it must
+#             end beside or behind him on the landing, without a fall. stand_before: the step and the put as
+#             they were in the first build of that change (S2_TEST_STEP_AS_BEFORE=1, S2_TEST_PUT_AS_BEFORE=1):
+#             it runs two metres backward off the landing, and the teleport then moves it sideways only, for
+#             as long as he stands. stand05b, stand02a, stand09a: the step at three other level starts (one
+#             step to his right, "far enough")
+#   airput:   the co-op teleport in the middle of Player 1's jump off that landing (0.38 s into his first jump,
+#             S2_TEST_BOT_TELEPORT_IN_JUMP): the partner is put on the landing behind him and jumps after him.
+#             airput_before: with the places he flew through counted as his trail, as before
+#             (S2_TEST_TRAIL_AS_BEFORE=1): put at a place in the air, it comes down at the landing's edge and
+#             is held there for seven seconds
+#   put_up:   Player 2 (made at the old place, S2_TEST_SPAWN_AS_BEFORE) is set on the street right under that
+#             landing (S2_TEST_PUT at frame 300) while Player 1 stands on it: the partner's teleport must bring
+#             him up to Player 1 ("put trace" lines, S2_TEST_PUT_TRACE: the object at 34.51 a frame after the
+#             put). put_up_before: without Player 2 letting go of his ground first (S2_TEST_PUT_AS_BEFORE=1):
+#             he stays 3.5 m under Player 1 through every teleport
+building | 03_Streets_South\03b_Streets | 505 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1;S2_TEST_GHOST=scripts\routes\03b_building.txt | 23D3CB04DF04
+building_nf| 03_Streets_South\03b_Streets | 505 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_TEST_GOD=1;S2_TEST_GHOST=scripts\routes\03b_building.txt | 23D3CB04DF04
+streets  | 03_Streets_South\03b_Streets | 440 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_building.txt@388+scripts\routes\03b_streets.txt | 23D3CB04DF04
+streets_nf| 03_Streets_South\03b_Streets | 440 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_TEST_GOD=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_building.txt@388+scripts\routes\03b_streets.txt | 23D3CB04DF04
+cal      | 03_Streets_South\03c_Streets | 110 |  |  | S2_COOP_BOT=1;S2_TEST_GOD=1;S2_BOT_CAL=1 |
+cal2     | 03_Streets_South\03c_Streets | 165 |  |  | S2_COOP_BOT=1;S2_TEST_GOD=1;S2_TEST_PEACE=2;S2_BOT_CAL=2 |
+toandfro | 03_Streets_South\03b_Streets | 165 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=1;S2_TEST_PEACE=1;S2_TEST_GHOST=scripts\routes\03b_toandfro.txt | 23D3CB04DF04
+toandfro_solid| 03_Streets_South\03b_Streets | 165 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_BOT_SOLID=1;S2_TEST_GOD=1;S2_TEST_PEACE=1;S2_TEST_GHOST=scripts\routes\03b_toandfro.txt | 23D3CB04DF04
+building_clean| 03_Streets_South\03b_Streets | 505 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=1;S2_TEST_GHOST_PAIR=1;S2_TEST_GHOST=scripts\routes\03b_building.txt | 23D3CB04DF04
+streets_clean| 03_Streets_South\03b_Streets | 440 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_GHOST_PAIR=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_building.txt@388+scripts\routes\03b_streets.txt | 23D3CB04DF04
+crouch   | 03_Streets_South\03b_Streets | 150 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=1;S2_TEST_PEACE=1;S2_TEST_GHOST_CROUCH=16.8-25.3,33.8-42.2;S2_TEST_GHOST=scripts\routes\03b_crouch.txt | 23D3CB04DF04
+uses     | 03_Streets_South\03c_Streets | 175 |  |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@122 |
+door     | 03_Streets_South\03c_Streets | 60 |  |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=2;S2_BOT_HOLD=134-140.3;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@131 |
+door_open| 03_Streets_South\03c_Streets | 60 |  |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=2;S2_BOT_HOLD=134-138.4;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@131 |
+ledge    | 03_Streets_South\03c_Streets | 60 |  |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@143 |
+ladder   | 03_Streets_South\03c_Streets | 75 |  |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@183 |
+ladder_old | 03_Streets_South\03c_Streets | 75 |  |  | S2_COOP_BOT=1;S2_COOP_OLD_LADDER=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@183 |
+ladder_tp | 03_Streets_South\03c_Streets | 75 |  |  | S2_COOP_BOT=1;S2_BOT_TEST_LADDER_TELEPORT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@183 |
+ladder_tp_old | 03_Streets_South\03c_Streets | 75 |  |  | S2_COOP_BOT=1;S2_COOP_OLD_LADDER=1;S2_BOT_TEST_LADDER_TELEPORT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@183 |
+streets_full | 03_Streets_South\03b_Streets | 440 | scripts\load_newest.txt |  | S2_COOP_BOT=2;S2_TEST_GOD=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_building.txt@388+scripts\routes\03b_streets.txt | 23D3CB04DF04
+uses_full | 03_Streets_South\03c_Streets | 175 |  |  | S2_COOP_BOT=2;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@122 |
+door_full | 03_Streets_South\03c_Streets | 60 |  |  | S2_COOP_BOT=2;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=2;S2_BOT_HOLD=134-140.3;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@131 |
+door_open_full | 03_Streets_South\03c_Streets | 60 |  |  | S2_COOP_BOT=2;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=2;S2_BOT_HOLD=134-138.4;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@131 |
+ledge_full | 03_Streets_South\03c_Streets | 60 |  |  | S2_COOP_BOT=2;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@143 |
+ladder_full | 03_Streets_South\03c_Streets | 75 |  |  | S2_COOP_BOT=2;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@183 |
+toandfro_full | 03_Streets_South\03b_Streets | 165 | scripts\load_newest.txt |  | S2_COOP_BOT=2;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=1;S2_TEST_PEACE=1;S2_TEST_GHOST=scripts\routes\03b_toandfro.txt | 23D3CB04DF04
+crouch_full | 03_Streets_South\03b_Streets | 150 | scripts\load_newest.txt |  | S2_COOP_BOT=2;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=1;S2_TEST_PEACE=1;S2_TEST_GHOST_CROUCH=16.8-25.3,33.8-42.2;S2_TEST_GHOST=scripts\routes\03b_crouch.txt | 23D3CB04DF04
+change_full | 03_Streets_South\03b_Streets | 70 | scripts\audit_load_transform.txt |  | S2_COOP_BOT=2;S2_TEST_GOD=1;S2_TEST_METER=1400,3;S2_TEST_MARK_AT=45,47.5,49,51,54,58,62;S2_PICTURE_SECONDS=0 | 23D3CB02DF04
+change_split | 03_Streets_South\03b_Streets | 70 | scripts\audit_load_transform.txt |  | S2_COOP_BOT=1;S2_TEST_GOD=1;S2_TEST_METER=1400,3;S2_TEST_MARK_AT=45,47.5,49,51,54,58,62;S2_PICTURE_SECONDS=0 | 23D3CB02DF04
+door_locked | 03_Streets_South\03c_Streets | 60 |  |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=2;S2_BOT_HOLD=134-140.3;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5/139.6,3F4C759C,10000,243.6,320.6,1.0;S2_TEST_GHOST=scripts\routes\03b_streets.txt@131 |
+arrive   | 03_Streets_South\03c_Streets | 50 |  |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST=scripts\routes\03b_streets.txt;S2_TEST_PUT=330,2,188.97,34.51,318.86,-101
+arrive_before | 03_Streets_South\03c_Streets | 50 |  |  | S2_COOP_BOT=1;S2_TEST_BOB_AS_BEFORE=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST=scripts\routes\03b_streets.txt;S2_TEST_PUT=330,2,188.97,34.51,318.86,-101
+arrive_last | 03_Streets_South\03c_Streets | 50 |  |  | S2_COOP_BOT=1;S2_TEST_BOB_AS_BEFORE=2;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST=scripts\routes\03b_streets.txt;S2_TEST_PUT=330,2,188.97,34.51,318.86,-101
+pocket   | 03_Streets_South\03c_Streets | 60 |  |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST=scripts\routes\03b_streets.txt;S2_TEST_BOT_POCKET=214.0,313.98,90
+pocket_before | 03_Streets_South\03c_Streets | 60 |  |  | S2_COOP_BOT=1;S2_TEST_STUCK_AS_BEFORE=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST=scripts\routes\03b_streets.txt;S2_TEST_BOT_POCKET=214.0,313.98,90
+arrive_place | 03_Streets_South\03c_Streets | 50 |  |  | S2_COOP_BOT=1;S2_TEST_BOB_AS_BEFORE=3;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST=scripts\routes\03b_streets.txt;S2_TEST_PUT=330,2,188.97,34.51,318.86,-101
+slide    | 03_Streets_South\03c_Streets | 60 |  |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST=scripts\routes\03b_streets.txt;S2_TEST_BOT_POCKET=214.0,313.83,90,1
+slide_before | 03_Streets_South\03c_Streets | 60 |  |  | S2_COOP_BOT=1;S2_TEST_STUCK_AS_BEFORE=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST=scripts\routes\03b_streets.txt;S2_TEST_BOT_POCKET=214.0,313.83,90,1
+start    | 03_Streets_South\03c_Streets | 45 |  |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST=scripts\routes\03b_streets.txt
+start_full | 03_Streets_South\03c_Streets | 45 |  |  | S2_COOP_BOT=2;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST=scripts\routes\03b_streets.txt
+start_before | 03_Streets_South\03c_Streets | 45 |  |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST=scripts\routes\03b_streets.txt;S2_TEST_SPAWN_AS_BEFORE=1
+stand    | 03_Streets_South\03c_Streets | 40 |  |  | S2_COOP_BOT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2
+stand_full | 03_Streets_South\03c_Streets | 40 |  |  | S2_COOP_BOT=2;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2
+stand_before | 03_Streets_South\03c_Streets | 40 |  |  | S2_COOP_BOT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_STEP_AS_BEFORE=1;S2_TEST_PUT_AS_BEFORE=1
+stand05b | 05_Prison_Admissions\05b_Prison_Kitchen | 35 |  |  | S2_COOP_BOT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2
+stand02a | 02_Streets_North\02a_Tunnels_to_Apt | 35 |  |  | S2_COOP_BOT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2
+stand09a | 09_Slums_Grouphome\09A_Slums_Grouphome | 35 |  |  | S2_COOP_BOT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2
+airput   | 03_Streets_South\03c_Streets | 45 |  |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST=scripts\routes\03b_streets.txt;S2_TEST_BOT_TELEPORT_IN_JUMP=1,0.38
+airput_before | 03_Streets_South\03c_Streets | 45 |  |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST=scripts\routes\03b_streets.txt;S2_TEST_TRAIL_AS_BEFORE=1;S2_TEST_BOT_TELEPORT_IN_JUMP=1,0.38
+put_up   | 03_Streets_South\03c_Streets | 34 |  |  | S2_COOP_BOT=1;S2_BOT_TRACE=1;S2_TEST_SPAWN_AS_BEFORE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_PUT_TRACE=1;S2_TEST_PUT=300,2,186.75,31.0,317.71,-103
+put_up_before | 03_Streets_South\03c_Streets | 34 |  |  | S2_COOP_BOT=1;S2_BOT_TRACE=1;S2_TEST_SPAWN_AS_BEFORE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_PUT_TRACE=1;S2_TEST_PUT_AS_BEFORE=1;S2_TEST_PUT=300,2,186.75,31.0,317.71,-103
+# arrive03c, arrive03c_full: the last seconds of the building route and the level change into 03c, and nothing after
+#             it: Player 1 stands where the level change sets him down, 0.8 m in front of the open end of the landing,
+#             with a railing 0.45 m to his right. The partner, made in his place, takes its step to his right as far
+#             as the railing and stays there; it must not leave the landing. (With a second step behind him it went
+#             off the landing's end and was put back up two seconds later: runs fin_building, fin_building_nf,
+#             fin_building_clean, 437 to 442 s.)
+arrive03c | 03_Streets_South\03b_Streets | 95 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_BOT_TRACE=1;S2_TEST_GOD=1;S2_TEST_GHOST=scripts\routes\03b_building.txt@388 | 23D3CB04DF04
+arrive03c_full | 03_Streets_South\03b_Streets | 95 | scripts\load_newest.txt |  | S2_COOP_BOT=2;S2_BOT_TRACE=1;S2_TEST_GOD=1;S2_TEST_GHOST=scripts\routes\03b_building.txt@388 | 23D3CB04DF04
+# hop, hop_full, hop_before: Player 1 hops on the spot a moment after he has stopped, and then goes on
+#             (scripts\hop_p1.txt). A jump that comes down where it began is nothing to do after him: the partner
+#             walks over the place. As it was (S2_TEST_HOP_AS_BEFORE=1) it copied the hop as a jump the way he
+#             faced, which is back along his way when he had backed up to the place: it flew 2.4 m back, walked to
+#             the place again and jumped again, for as long as its way led over the place (run fin3_b03c: eight
+#             times in 13 s, until it was put beside him; run j2_hop_before: eleven times in 25 s, thrown back to
+#             210.2 each time, never past the place. Run j2_hop: no jump, it stands 1.9 m from him 5 s later).
+hop      | 03_Streets_South\03c_Streets | 45 | scripts\hop_p1.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_PUT=300,1,210.0,31.0,320.6,-92~300,2,210.0,31.0,320.6,-92
+hop_full | 03_Streets_South\03c_Streets | 45 | scripts\hop_p1.txt |  | S2_COOP_BOT=2;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_PUT=300,1,210.0,31.0,320.6,-92~300,2,210.0,31.0,320.6,-92
+hop_before | 03_Streets_South\03c_Streets | 45 | scripts\hop_p1.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_HOP_AS_BEFORE=1;S2_TEST_PUT=300,1,210.0,31.0,320.6,-92~300,2,210.0,31.0,320.6,-92
+# onto, onto_full, onto_before, onto_stick: Player 1 jumps onto something from a standstill (scripts\onto_p1.txt:
+#             a thing 0.95 m high in 09a). The partner turns to where he came down, jumps, pushes the stick once
+#             its feet are above the thing's top and lets it go over that place. As it was
+#             (S2_TEST_ONTO_AS_BEFORE=1) it hopped on the spot, because the speed kept with the place of a jump
+#             from a standstill is nothing, stayed below and was "blocked" on its way to where he came down (run
+#             fin3_b09a, 29 to 32 s). With the stick from the frame after the button (S2_TEST_ONTO_STICK_AT_ONCE=1,
+#             the first try) the jump ends before it leaves the ground: the stick pushed against the thing's side
+#             while the jump winds up does that (run j3_t3_idle_only against run j3_t3_above).
+onto     | 09_Slums_Grouphome\09A_Slums_Grouphome | 45 | scripts\onto_p1.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_PUT=300,1,125.06,26.80,197.62,103~300,2,127.55,26.80,196.20,103
+onto_full | 09_Slums_Grouphome\09A_Slums_Grouphome | 45 | scripts\onto_p1.txt |  | S2_COOP_BOT=2;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_PUT=300,1,125.06,26.80,197.62,103~300,2,127.55,26.80,196.20,103
+onto_before | 09_Slums_Grouphome\09A_Slums_Grouphome | 45 | scripts\onto_p1.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_ONTO_AS_BEFORE=1;S2_TEST_PUT=300,1,125.06,26.80,197.62,103~300,2,127.55,26.80,196.20,103
+onto_stick | 09_Slums_Grouphome\09A_Slums_Grouphome | 45 | scripts\onto_p1.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_ONTO_STICK_AT_ONCE=1;S2_TEST_PUT=300,1,125.06,26.80,197.62,103~300,2,127.55,26.80,196.20,103
+# viewoff, viewoff_before: the ladder case with the partner's view turned 45 degrees off its way on the last three
+#             metres before the second jump from roof to roof (S2_TEST_BOT_VIEW_OFF=2,45), as a turn to an enemy a
+#             second before the jump leaves it. It is then not in its stride there and takes the jump from the
+#             place: it lets go of its stick three frames' way before the place, stands, turns its view to where
+#             his jump went, holds its stick forward for four frames and jumps, down where he came down (runs
+#             w2_viewoff to w2_viewoff_d: at 237.1 35.0 352.1, 4.0 m out, four games of four). As it was
+#             (S2_TEST_STRIDE_AS_BEFORE=1) it took the jump in its stride with its view off and flew a curve (runs
+#             z1_streets, z2_streets, fin3_streets: three roof jumps missed; run j2_viewoff_before: down on the far
+#             roof's edge at 237.5 35.8 351.3, 3.4 m out, after 0.62 s). In between it took a run at the jump (run
+#             j2_viewoff), and then stopped with its stick pulled back and pressed while it still went backward
+#             (batch w1: two full jumps, and in run w1_viewoff_c a hop of 0.9 m and a walk into the gap).
+viewoff | 03_Streets_South\03c_Streets | 75 |  |  | S2_COOP_BOT=1;S2_TEST_BOT_VIEW_OFF=2,45;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@183 |
+viewoff_before | 03_Streets_South\03c_Streets | 75 |  |  | S2_COOP_BOT=1;S2_TEST_BOT_VIEW_OFF=2,45;S2_TEST_STRIDE_AS_BEFORE=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@183 |
+# runup, runup_before: the one jump of the building route (70.35 s into it: along a corridor, and the owner turns 24
+#             degrees to the left in the air), with the partner put beside Player 1 a fifth of a second into it
+#             (S2_TEST_BOT_TELEPORT_IN_JUMP=1,0.20). The route is begun 66 s into it, so that Player 1 comes to the
+#             jump as he does on the whole route: put back on it 1.2 s before, and at a run. The partner stands at
+#             the jump's place then, not in its stride, and where his jump goes is not known yet. As it was
+#             (S2_TEST_RUNUP_AS_BEFORE=1) it took the way he ran for the way his jump went and began a run at the
+#             jump; he came down 34 degrees off that run, no stride could come any more, and it ran through the
+#             place and on until the run's 4.5 s were over (runs fin4_building_nf, fin4_building_clean,
+#             fin3_building_nf: into a wall, and along the corridor to its end). Now it takes no run: it stands
+#             until he is down, turns its view to where his jump went, holds its stick forward for four frames and
+#             jumps from the place, the full 4.1 m (runs w2_runup, _b, _c: the button 1.2 s after the put).
+#             S2_TEST_BOT_STICK_FRAMES=<n> on this case: how many frames of the stick the game needs (batch w1: one
+#             is not enough, two to six gave the full jump eight times of eight).
+runup | 03_Streets_South\03b_Streets | 80 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=1;S2_TEST_GHOST_PAIR=2;S2_TEST_BOT_TELEPORT_IN_JUMP=1,0.20;S2_TEST_GHOST=scripts\routes\03b_building.txt@66 | 23D3CB04DF04
+runup_before | 03_Streets_South\03b_Streets | 80 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=1;S2_TEST_GHOST_PAIR=2;S2_TEST_BOT_TELEPORT_IN_JUMP=1,0.20;S2_TEST_RUNUP_AS_BEFORE=1;S2_TEST_GHOST=scripts\routes\03b_building.txt@66 | 23D3CB04DF04
+# putrun, putrun_before: the same jump with the route begun 69.1 s into it, 1.2 s before the jump: Player 2 is
+#             made half a second before Player 1 jumps, runs after him, and is put beside him a fifth of a second
+#             into the jump with its run still in its body (5.5 m/s at the jump's place). It lets go of its stick,
+#             stands, steps back to the place, stands again, holds its stick forward and jumps the full jump (runs
+#             w2_putrun, w2_putrun_b: 4.2 m, the button 0.8 s after the put). As it was
+#             (S2_TEST_JUMP_STICK_AS_BEFORE=1) the button went down with whatever its stick had last done: 2.4 m,
+#             4.1 m, or a hop of 0.7 m when the stick had just been pulled back (runs r1_runup, r2_madejump_b,
+#             r2_madejump_d; companion.cpp StickHeld).
+putrun | 03_Streets_South\03b_Streets | 75 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=1;S2_TEST_GHOST_PAIR=2;S2_TEST_BOT_TELEPORT_IN_JUMP=1,0.20;S2_TEST_GHOST=scripts\routes\03b_building.txt@69.1 | 23D3CB04DF04
+putrun_before | 03_Streets_South\03b_Streets | 75 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=1;S2_TEST_GHOST_PAIR=2;S2_TEST_BOT_TELEPORT_IN_JUMP=1,0.20;S2_TEST_JUMP_STICK_AS_BEFORE=1;S2_TEST_GHOST=scripts\routes\03b_building.txt@69.1 | 23D3CB04DF04
+# stickback, stickback_before: the case `runup`, with the partner's stick pulled back for three frames just
+#             before the button of its jump there (S2_TEST_BOT_STICK_BACK=1): what a step back to the jump's place
+#             did in the runs above. It must come to rest again, hold its stick forward anew and jump the full
+#             jump. As it was (S2_TEST_JUMP_STICK_AS_BEFORE=1) the button follows the pull at once: a hop of 0.7 m
+#             in 0.73 s, every time.
+stickback | 03_Streets_South\03b_Streets | 80 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=1;S2_TEST_GHOST_PAIR=2;S2_TEST_BOT_TELEPORT_IN_JUMP=1,0.20;S2_TEST_BOT_STICK_BACK=1;S2_TEST_GHOST=scripts\routes\03b_building.txt@66 | 23D3CB04DF04
+stickback_before | 03_Streets_South\03b_Streets | 80 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=1;S2_TEST_GHOST_PAIR=2;S2_TEST_BOT_TELEPORT_IN_JUMP=1,0.20;S2_TEST_BOT_STICK_BACK=1;S2_TEST_JUMP_STICK_AS_BEFORE=1;S2_TEST_GHOST=scripts\routes\03b_building.txt@66 | 23D3CB04DF04
+# short, short_before, shortroof, shortroof_before: a jump of the partner's that comes down short. The cases
+#             `stickback` (the corridor) and `viewoff` (from roof to roof) with the test's pull made ten frames
+#             long and the button right after it (S2_TEST_BOT_STICK_BACK=1 with S2_TEST_BOT_SHORT_JUMP=10): a hop
+#             of 0.6 to 0.7 m, backward. It must go back to the jump's place and take the jump again ("its jump
+#             came down short ...: it takes the jump again"): batch w3, on the far roof where he came down 1.1 to
+#             1.6 s after the hop in three games of three, and the same along the corridor in two of two. As it
+#             was (S2_TEST_SHORT_AS_BEFORE=1) it went on to where he came down, on foot: at the roof that is off
+#             the roof's edge into the gap (runs w3_shortroof_before, _before_b: put beside him 8.8 and 6.6 s
+#             later; run w1_viewoff_c, a hop of 0.9 m forward that no test had asked for: ten seconds later).
+#             Not played: the second try after a jump that came down short ahead of the place.
+short | 03_Streets_South\03b_Streets | 80 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_TEST_BOT_SHORT_JUMP=10;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=1;S2_TEST_GHOST_PAIR=2;S2_TEST_BOT_TELEPORT_IN_JUMP=1,0.20;S2_TEST_BOT_STICK_BACK=1;S2_TEST_GHOST=scripts\routes\03b_building.txt@66 | 23D3CB04DF04
+short_before | 03_Streets_South\03b_Streets | 80 | scripts\load_newest.txt |  | S2_COOP_BOT=1;S2_TEST_BOT_SHORT_JUMP=10;S2_TEST_SHORT_AS_BEFORE=1;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=1;S2_TEST_GHOST_PAIR=2;S2_TEST_BOT_TELEPORT_IN_JUMP=1,0.20;S2_TEST_BOT_STICK_BACK=1;S2_TEST_GHOST=scripts\routes\03b_building.txt@66 | 23D3CB04DF04
+shortroof | 03_Streets_South\03c_Streets | 75 |  |  | S2_COOP_BOT=1;S2_TEST_BOT_STICK_BACK=1;S2_TEST_BOT_SHORT_JUMP=10;S2_TEST_BOT_VIEW_OFF=2,45;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@183 |
+shortroof_before | 03_Streets_South\03c_Streets | 75 |  |  | S2_COOP_BOT=1;S2_TEST_BOT_STICK_BACK=1;S2_TEST_BOT_SHORT_JUMP=10;S2_TEST_SHORT_AS_BEFORE=1;S2_TEST_BOT_VIEW_OFF=2,45;S2_BOT_NO_FIGHT=1;S2_BOT_TRACE=1;S2_USE_TRACE=1;S2_TEST_GOD=2;S2_TEST_PEACE=2;S2_TEST_GHOST_PAIR=1;S2_TEST_SEND_AT=139.3,25965148,B,241.4,324.5,1.6/139.8,25965148,C,241.4,324.5,1.6/186.4,25965148,B,248.6,351.5/186.9,25965148,C,248.6,351.5;S2_TEST_GHOST=scripts\routes\03b_streets.txt@183 |
