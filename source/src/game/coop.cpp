@@ -3951,6 +3951,18 @@ X86_EXTERN_FUNC(__imp__sub_001FB290);
 X86_FUNC(sub_001FB290) {
     if (game_coop::g_screen_pass && !kernel::R32(ctx.ecx + 0xE0)) {
         game_coop::g_screen_pass = false;
+        {   // tests: S2_TEST_GREY_LAST=1: Player 2's view ends as it does when the last thing it drew was a material
+            // with a fog colour of its own (FF7F7F7F sent, bit 0x400 in the renderer's bits): see "The grey sky"
+            static const bool grey_last = std::getenv("S2_TEST_GREY_LAST") != nullptr;
+            uint32_t r = kernel::R32(0x399624);
+            if (grey_last && r) {
+                uint32_t ecx = ctx.ecx, eax = ctx.eax, edx = ctx.edx;
+                ctx.ecx = r;
+                kernel::CallGuest(ctx, 0x1CBB50, {0xFF7F7F7Fu});
+                ctx.ecx = ecx, ctx.eax = eax, ctx.edx = edx;
+                kernel::W32(r + 4, kernel::R32(r + 4) | 0x400u);
+            }
+        }
         // (S2_DRAW_TRACE: where in the frame's draws Player 2's pass ends)
         if (gpu::g_trace_2d.load() > 0) LOGI("draw trace: -- Player 2's pass ends here (the renderer goes back to the screen)");
         kernel::Return(ctx, 0, 0);
@@ -7585,6 +7597,7 @@ X86_FUNC(sub_0018CD30) {
 // switch at +0x50 is set, and the camera loop (0x1B83E0) sets that for camera 0 alone, "the screen": so shadows were
 // drawn into Player 1's view only, and nobody had a shadow in Player 2's. While Player 2's camera is drawn the
 // switch is set here as well (and put back after).
+namespace game_coop { void FogBack(X86Context& ctx, const char* where); }
 X86_EXTERN_FUNC(__imp__sub_001D1E00);
 X86_FUNC(sub_001D1E00) {
     static const bool off = std::getenv("S2_COOP_NO_SHADOW_FIX") != nullptr;
@@ -7597,7 +7610,22 @@ X86_FUNC(sub_001D1E00) {
     bool say = trace && view && game_coop::Frames() >= trace && game_coop::Frames() < trace + 3;
     uint32_t current = say ? kernel::R32(view + game_coop::kViewCurrent) : 0, count = say ? kernel::R32(view + game_coop::kViewCount) : 0;
     uint32_t pass = say ? kernel::R32(ctx.esp + 4) : 0, screen = say ? kernel::R32(view + 0x50) : 0;
+    {   // tests: S2_FOGSTATE_TRACE=1: the renderer's fog state as each view begins (its material bits +4, its fog
+        // colour +0x14, the colour last sent +0x2B0, the level's fog colour [0x395F00]+0x20)
+        static const bool fs = std::getenv("S2_FOGSTATE_TRACE") != nullptr;
+        uint32_t r = kernel::R32(0x399624), lv = kernel::R32(0x395F00);
+        if (fs && r && lv) {
+            uint32_t bits = kernel::R32(r + 4), mine = kernel::R32(r + 0x14), sent = kernel::R32(r + 0x2B0), level = kernel::R32(lv + 0x20);
+            if (sent != level || game_coop::Frames() % 240 == 0)
+                LOGI("fog state: frame %llu view %d begins: bits %08X (0x400 %d) fog %08X sent %08X level %08X", (unsigned long long)game_coop::Frames(),
+                     int(game_coop::g_screen_pass), bits, int((bits >> 10) & 1), mine, sent, level);
+        }
+    }
+    game_coop::FogBack(ctx, "a view begins");
+    extern int g_world_view;
+    g_world_view = game_coop::g_screen_pass ? 1 : 0;
     __imp__sub_001D1E00(ctx, base);
+    g_world_view = -1;
     if (say) {
         uint32_t cameras = kernel::R32(view + game_coop::kViewCameras);
         uint32_t texture = count >= 2 ? kernel::R32(cameras + game_coop::kViewCameraBytes + game_coop::kVcTexture) : 0;
@@ -7605,6 +7633,113 @@ X86_FUNC(sub_001D1E00) {
              current + 1, count, pass, screen, int32_t(ctx.eax), texture, texture && mem::Spans(texture, 12) ? int32_t(kernel::R16(texture + 8)) : -1);
     }
     if (second && kernel::R32(game_coop::kViewPointer) == view) kernel::W32(view + 0x50, 0);
+}
+
+// The grey sky (the owner, 2026-12-06: "it shows up grey lik ethat", in Player 1's half, "all around the game").
+// A material of blend modes 3 to 7 sends a fog colour of its own as it is built (0x1C42EE: FF7F7F7F or FF000000,
+// through 0x1CBB50, which keeps it in the renderer [0x399624] at +0x14 and +0x2B0), and puts its bit 0x400 into
+// the renderer's bits (+4) when it is put on; the level's fog colour ([0x395F00]+0x20) is sent again only when a
+// material without that bit follows (0x1CBCBD). Alone, the 2D drawn last in every frame does that before the next
+// frame. In split screen Player 2's view is drawn first and Player 1's straight after it: when the last thing
+// Player 2's view drew had a colour of its own, Player 1's view began with it. His half's clear (0x1FAAC0, from
+// +0x14; the whole picture's, 0x1FA710, from +0x2B0) filled it with that colour, and his sky (the first draw,
+// blended over the clear) showed it: a flat light grey sky in his half only. So the renderer is given the level's
+// fog colour back before each clear and as each view begins (FogBack). Shown in hidden tests outside the Grand
+// (03a), with S2_TEST_GREY_LAST staging what such a material leaves: grey before, dark after; and the leftover
+// (FF000000 there) caught happening by itself in 01a. S2_GREY_CLEAR=1 leaves it as it was (to see the fault); S2_CLEAR_WITNESS=<n>: the
+// first n times it was not the level's are written down.
+namespace game_coop {
+void FogBack(X86Context& ctx, const char* where) {
+    static const bool old = std::getenv("S2_GREY_CLEAR") != nullptr;
+    static const long witness = std::getenv("S2_CLEAR_WITNESS") ? std::atol(std::getenv("S2_CLEAR_WITNESS")) : 0;
+    static long said = 0;
+    uint32_t r = kernel::R32(0x399624), lv = kernel::R32(0x395F00);
+    if (!r || !lv || !g_frames) return;
+    uint32_t level = kernel::R32(lv + 0x20), sent = kernel::R32(r + 0x2B0), bits = kernel::R32(r + 4);
+    if (!level || (sent == level && kernel::R32(r + 0x14) == level)) return;
+    if (said < witness) {
+        said++;
+        LOGI("fog back: frame %llu, %s (view %d): the fog colour sent is %08X, the level's %08X, the renderer's bits %08X%s",
+             (unsigned long long)g_frames, where, int(g_screen_pass), sent, level, bits, old ? "" : ": the level's is sent");
+    }
+    if (old) return;
+    uint32_t ecx = ctx.ecx, eax = ctx.eax, edx = ctx.edx;
+    ctx.ecx = r;
+    kernel::CallGuest(ctx, 0x1CBB50, {level});
+    ctx.ecx = ecx, ctx.eax = eax, ctx.edx = edx;
+    kernel::W32(r + 4, bits & ~0x400u);  // (the renderer's bits say again "no colour of its own")
+}
+}  // namespace game_coop
+
+X86_EXTERN_FUNC(__imp__sub_001FA710);
+X86_FUNC(sub_001FA710) {
+    game_coop::FogBack(ctx, "the clear");
+    __imp__sub_001FA710(ctx, base);
+}
+// (and the clear of a view's own rectangle, 0x1FAAC0: the renderer's +0x14 when it is given no colour; this is how
+// each half of the split screen is cleared)
+X86_EXTERN_FUNC(__imp__sub_001FAAC0);
+X86_FUNC(sub_001FAAC0) {
+    if (!kernel::R32(ctx.esp + 0x1C)) game_coop::FogBack(ctx, "a view's clear");
+    __imp__sub_001FAAC0(ctx, base);
+}
+
+// tests: S2_FOGSET_TRACE=<n>: the first n times the renderer's fog colour is set to something other than the level's
+// (0x1CBB50, this = the renderer), with the frame, the view being drawn (-1: none), the renderer's material bits and who
+int g_world_view = -1;  // the view whose world is being drawn now (0x1D1E00), -1 outside
+X86_EXTERN_FUNC(__imp__sub_001CBB50);
+X86_FUNC(sub_001CBB50) {
+    static const long trace = std::getenv("S2_FOGSET_TRACE") ? std::atol(std::getenv("S2_FOGSET_TRACE")) : 0;
+    static long said = 0;
+    if (said < trace) {
+        uint32_t value = kernel::R32(ctx.esp + 4), lv = kernel::R32(0x395F00), level = lv ? kernel::R32(lv + 0x20) : 0;
+        if (value != level) {
+            said++;
+            LOGI("fog set: frame %llu view %d: %08X (level %08X), bits %08X, from %06X %06X %06X %06X", (unsigned long long)game_coop::Frames(),
+                 g_world_view, value, level, kernel::R32(ctx.ecx + 4), kernel::R32(ctx.esp), kernel::R32(ctx.esp + 0x10), kernel::R32(ctx.esp + 0x20),
+                 kernel::R32(ctx.esp + 0x30));
+        }
+    }
+    __imp__sub_001CBB50(ctx, base);
+}
+
+// tests: S2_FOGSET_TRACE: also every time a material is put on (0x1CBBA0, this = the renderer) while the fog colour
+// last sent is not the level's and the renderer's bits do not say "a material of its own fog colour" (0x400)
+X86_EXTERN_FUNC(__imp__sub_001CBBA0);
+X86_FUNC(sub_001CBBA0) {
+    static const long trace = std::getenv("S2_FOGSET_TRACE") ? std::atol(std::getenv("S2_FOGSET_TRACE")) : 0;
+    static long said = 0;
+    if (said < trace) {
+        uint32_t r = ctx.ecx, lv = kernel::R32(0x395F00), level = lv ? kernel::R32(lv + 0x20) : 0;
+        uint32_t bits = kernel::R32(r + 4), sent = kernel::R32(r + 0x2B0), want = kernel::R32(kernel::R32(ctx.esp + 4));
+        if (sent != level && !(bits & 0x400) && !(want & 0x400)) {
+            said++;
+            LOGI("fog desync: frame %llu view %d: sent %08X, level %08X, bits %08X, the new material's %08X, from %06X %06X %06X",
+                 (unsigned long long)game_coop::Frames(), g_world_view, sent, level, bits, want, kernel::R32(ctx.esp), kernel::R32(ctx.esp + 0x14),
+                 kernel::R32(ctx.esp + 0x24));
+        }
+    }
+    __imp__sub_001CBBA0(ctx, base);
+}
+
+// tests: S2_SKY_TRACE=1: the sky's objects (0x111550, this = a sky object; it puts its engine object on the camera
+// being drawn) with where they end up and where that camera is; every 120th frame, and whenever the two differ
+X86_EXTERN_FUNC(__imp__sub_00111550);
+X86_FUNC(sub_00111550) {
+    static const bool trace = std::getenv("S2_SKY_TRACE") != nullptr;
+    uint32_t sky = ctx.ecx;
+    __imp__sub_00111550(ctx, base);
+    if (!trace) return;
+    uint32_t view = kernel::R32(game_coop::kViewPointer);
+    if (!view || !mem::Spans(sky, 8)) return;
+    uint32_t current = kernel::R32(view + game_coop::kViewCurrent), cameras = kernel::R32(view + game_coop::kViewCameras);
+    uint32_t eye = kernel::R32(cameras + current * game_coop::kViewCameraBytes + 0xA0), object = kernel::R32(sky + 4);
+    if (!eye || !object || !mem::Spans(eye, 0x50) || !mem::Spans(object, 0x50)) return;
+    float e[3], o[3], d = 0;
+    for (int i = 0; i < 3; i++) e[i] = game_coop::ReadF(eye + 0x44 + i * 4), o[i] = game_coop::ReadF(object + 0x44 + i * 4), d += (e[i] - o[i]) * (e[i] - o[i]);
+    if (game_coop::Frames() % 120 == 0 || d > 1.0f)
+        LOGI("sky trace: frame %llu pass %d current %u: sky %08X at %.2f %.2f %.2f, camera %08X at %.2f %.2f %.2f, %.2f m apart",
+             (unsigned long long)game_coop::Frames(), int(game_coop::g_screen_pass), current, object, o[0], o[1], o[2], eye, e[0], e[1], e[2], std::sqrt(d));
 }
 
 // A shadow is dropped by the manager when its volume is outside the camera being drawn (0x1E0A00: the test at

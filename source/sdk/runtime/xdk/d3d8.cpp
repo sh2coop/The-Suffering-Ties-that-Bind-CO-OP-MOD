@@ -787,7 +787,23 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
 HLE_STDCALL(D3DDevice_Clear, 6) {
     std::lock_guard<std::recursive_mutex> lock(g_lock);
     const uint8_t* rects = a[0] && a[1] ? static_cast<const uint8_t*>(HostPtr(a[1])) : nullptr;
-    if (g_backend) g_backend->Clear(g_state, a[0], rects, a[2], a[3], ArgF(a, 4), a[5]);
+    // tests: S2_CLEAR_TRACE=<n>: the first n clears are written down (rectangles, flags, colour, viewport, target);
+    // S2_CLEAR_COLOR=<hex>: every clear of the colour uses that colour (what no draw covers then shows it)
+    static const long trace = std::getenv("S2_CLEAR_TRACE") ? std::atol(std::getenv("S2_CLEAR_TRACE")) : 0;
+    static const char* force = std::getenv("S2_CLEAR_COLOR");
+    static long traced = 0;
+    uint32_t color = a[3];
+    if (force && *force) color = uint32_t(std::strtoul(force, nullptr, 16));
+    if (traced < trace) {
+        traced++;
+        int32_t r[4] = {};
+        if (rects) std::memcpy(r, rects, 16);
+        LOGI("d3d: clear %ld: %u rects (%d %d %d %d) flags %X colour %08X z %.3f stencil %u; viewport %u %u %u x %u z %.2f..%.2f; target %08X; from %08X %08X %08X %08X",
+             traced, a[0], r[0], r[1], r[2], r[3], a[2], a[3], ArgF(a, 4), a[5], g_state.viewport.x, g_state.viewport.y,
+             g_state.viewport.w, g_state.viewport.h, g_state.viewport.min_z, g_state.viewport.max_z, g_state.rt.header,
+             R32(ctx.esp), R32(ctx.esp + 0x20), R32(ctx.esp + 0x24), R32(ctx.esp + 0x28));
+    }
+    if (g_backend) g_backend->Clear(g_state, a[0], rects, a[2], color, ArgF(a, 4), a[5]);
     return 0;
 }
 
@@ -858,7 +874,20 @@ HLE_STDCALL(D3DDevice_SetRenderStateNotInline, 2) {
     }
 COMPLEX_STATE(PSTextureModes, gpu::kRsPsTextureModes)
 COMPLEX_STATE(VertexBlend, gpu::kRsVertexBlend)
-COMPLEX_STATE(FogColor, gpu::kRsFogColor)
+// tests: S2_FOG_TRACE=<n>: the first n changes of the fog colour, with the game's code that set it (its stack)
+HLE_STDCALL(D3DDevice_SetRenderState_FogColor, 1) {
+    static const long trace = std::getenv("S2_FOG_TRACE") ? std::atol(std::getenv("S2_FOG_TRACE")) : 0;
+    static long said = 0;
+    static uint32_t last = 0;
+    if (said < trace && a[0] != last) {
+        said++;
+        LOGI("d3d: fog colour %08X (was %08X) from %08X %08X %08X %08X %08X %08X", a[0], last, R32(ctx.esp), R32(ctx.esp + 8),
+             R32(ctx.esp + 12), R32(ctx.esp + 16), R32(ctx.esp + 20), R32(ctx.esp + 24));
+    }
+    last = a[0];
+    SetComplex(gpu::kRsFogColor, a[0]);
+    return 0;
+}
 COMPLEX_STATE(FillMode, gpu::kRsFillMode)
 COMPLEX_STATE(BackFillMode, gpu::kRsBackFillMode)
 COMPLEX_STATE(TwoSidedLighting, gpu::kRsTwoSidedLighting)

@@ -2462,6 +2462,8 @@ void FillFogConstants(const State& s, bool vertex_program, DrawConstants& c) {
     c.fog[1] = Bits(s.rs[kRsFogEnd]);
     c.fog[2] = Bits(s.rs[kRsFogDensity]);
     c.fog[3] = float(s.rs[kRsFogTableMode]);
+    static const bool sky_nofog = std::getenv("S2_TEST_SKY_NOFOG") != nullptr;  // tests: draws without depth test lose their fog
+    if (sky_nofog && !s.rs[kRsZEnable]) c.fog[3] = 0;
 }
 
 void FillSurfaceConstants(const State& s, GuestExtent size, DrawConstants& c) {
@@ -2775,6 +2777,11 @@ void D3D12Backend::CaptureDraw(const State& s, uint32_t prim, uint32_t count, co
     // its two arguments
     fprintf(cap_, " tf %08X at %u %X %X fog %u %u lit %u", s.rs[kRsTextureFactor], s.simple[kMAlphaTestEnable / 4], s.simple[kMAlphaFunc / 4],
             s.simple[kMAlphaRef / 4], s.rs[kRsFogEnable], s.rs[kRsFogTableMode], s.rs[kRsLighting]);
+    // the fog's numbers as the shader gets them (start, end, density, mode) and, for a vertex program, its first
+    // constants (the game's c0 to c3: its matrix to the screen)
+    fprintf(cap_, " fogp %.2f %.2f %.3f %.0f fogc %.2f %.2f %.2f", c.fog[0], c.fog[1], c.fog[2], c.fog[3], c.fog_color[0], c.fog_color[1], c.fog_color[2]);
+    if (s.vs_handle & 1)
+        for (int r = 96; r < 100; r++) fprintf(cap_, " c%d %.3f %.3f %.3f %.3f", r - 96, s.vsc[r][0], s.vsc[r][1], s.vsc[r][2], s.vsc[r][3]);
     for (int i = 0; i < 4; i++) {
         const auto& t = s.tss[size_t(i)];
         if (i && t[kTssColorOp] <= 1) break;  // (D3DTOP_DISABLE: the stages end here)
