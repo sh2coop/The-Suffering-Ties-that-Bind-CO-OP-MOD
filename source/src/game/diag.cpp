@@ -17,6 +17,7 @@
 
 #include "audio/audio.h"
 #include "core/log.h"
+#include "kernel/disc.h"
 #include "kernel/kernel.h"
 
 namespace game_diag {
@@ -92,6 +93,17 @@ void Loaded() {
     if (!level || !*level) return;
     std::string path = std::string("d:\\English\\NTSC\\Levels\\") + level + ".lvl";
     if (path.size() >= kStartLevelBytes) return;
+    // A start level that is not on the disc left the game on its main menu, half set up for a level: the hunt of
+    // 2026-12-06 named the level "04b_Woods" under 04_Truck_Chase (there is no such level); its copy pressed
+    // buttons on the main menu for four minutes and stopped there (a failed Continue left the menu with a dead
+    // entry, run fogh_7). A test that names a missing level now ends at once and says so.
+    if (const kernel::Disc* disc = kernel::MountedDisc()) {
+        if (!disc->Find(path.substr(3))) {
+            LOGE("diag: start level %s is not on the disc: the test ends here (the levels: tools/levels.ps1)", path.c_str());
+            std::fflush(nullptr);
+            std::_Exit(3);
+        }
+    }
     std::memcpy(kernel::HostPtr(kStartLevel), path.c_str(), path.size() + 1);
     LOGR("diag: start level %s", path.c_str());
 }

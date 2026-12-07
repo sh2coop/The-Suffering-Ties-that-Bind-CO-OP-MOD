@@ -1,1 +1,1 @@
-96 2026-12-06 Fixed: the grey sky in Player 1's half of the split screen. When the last thing drawn in Player 2's half was smoke or a glow, its grey fog colour carried over into Player 1's half; the level's own night colour is now put back before each half is drawn.
+97 2026-12-06 Fixed: a crash about 17 seconds after starting the game when the opening logo films were skipped in their last two seconds (the skipped film still sent its messages to the closed logo screen; they are now dropped).

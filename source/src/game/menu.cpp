@@ -1058,9 +1058,13 @@ bool AnyButtonPressed() {
     return pressed;
 }
 }  // namespace game_menu
+namespace game_menu {
+uint32_t g_skipped_logos = 0;  // the logo screen whose films were skipped (it ends while its film still plays)
+}
 X86_EXTERN_FUNC(__imp__sub_0014DA30);
 X86_FUNC(sub_0014DA30) {  // the logo film's screen, once a frame (this)
     if (ctx.ecx && kernel::R32(ctx.ecx) == 0x341B70 && game_menu::AnyButtonPressed()) {
+        game_menu::g_skipped_logos = ctx.ecx;
         // (the screen plays a list of films, the one in hand at +0x68; +0x70 is set when a film has ended, and the
         // screen then goes on to the next one or, after the last, closes and makes the title screen: 0x14D8E0.
         // The A button's own way, [0x384B94]->method +0x3C, did not end a film on this port.)
@@ -1091,6 +1095,32 @@ X86_FUNC(sub_0014D830) {
         }
     }
     __imp__sub_0014D830(ctx, base);
+}
+// The film player's message to its logo screen (0x14D860, cdecl: the screen, the message; set up by 0x14D870
+// through the player's method +0xA0 and called from the player's work 0x215480). Skipped as above, the screen ends
+// at once, but its film plays on unseen and still sends "film over" (message 0, handled by 0x14D770) to the screen
+// when it would have ended: about 15 s after the game starts. By then the screen's memory is free and may hold
+// something else; 0x14D770 took a dead object handle from it and the game stopped (hidden test of 2026-12-06,
+// crashmenu_good1: a button at 15.0 s skipped the films, the films' end at 17.0 s, "read guest 00000004" at
+// 0x14D7B8, called from 0x2155BB). A message to the skipped screen now goes nowhere.
+X86_EXTERN_FUNC(__imp__sub_0014D860);
+X86_FUNC(sub_0014D860) {
+    uint32_t screen = kernel::R32(ctx.esp + 4), message = kernel::R32(ctx.esp + 8);
+    static const bool as_before = std::getenv("S2_TEST_LOGO_MSG_AS_BEFORE") != nullptr;  // tests: the message goes through
+    if (screen && screen == game_menu::g_skipped_logos && !as_before) {
+        static int said = 0;
+        if (said++ < 3) LOGI("menu: the skipped logo film's message %u to its screen %08X, which has ended: dropped", message, screen);
+        kernel::Return(ctx, 0, 0);
+        return;
+    }
+    if (screen && screen == game_menu::g_skipped_logos) LOGI("menu: the skipped logo film's message %u goes to its ended screen %08X (as before)", message, screen);
+    __imp__sub_0014D860(ctx, base);
+}
+// a logo screen that starts a film (0x14D870, this) is alive and was not skipped
+X86_EXTERN_FUNC(__imp__sub_0014D870);
+X86_FUNC(sub_0014D870) {
+    if (ctx.ecx == game_menu::g_skipped_logos) game_menu::g_skipped_logos = 0;
+    __imp__sub_0014D870(ctx, base);
 }
 X86_EXTERN_FUNC(__imp__sub_0014C590);
 X86_FUNC(sub_0014C590) {  // the title and legal screen, once a frame (this)
