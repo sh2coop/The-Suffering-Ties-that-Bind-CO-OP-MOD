@@ -259,7 +259,6 @@ bool OfDouble(const Double& d, uint32_t object);  // its body, or one of the thi
 uint32_t g_no_texture = 0;      // the stand-in texture of Player 2's view camera
 extern const char* g_scene_why;
 bool g_one_view = false;        // a scene: the picture is one view, Player 1's (see Views)
-bool g_full = false;            // the computer partner's "Full screen": Player 1 has the whole picture, Player 2 plays on (see Rects)
 bool g_carried = false;         // Player 1 is carried off on a mount: the truck of chapter 10 (see Carried)
 bool g_cab = false;             // ... and Player 2's half looks out from the driver's seat meanwhile (see Cab)
 extern uint64_t g_down_until;
@@ -286,30 +285,21 @@ uint32_t ViewCamera2() {
 
 // The two view cameras' rectangles for the state now: side by side, or one view (a scene: Player 2's is left out,
 // its texture's word says "nothing shows it").
-// Or the computer partner's "Full screen" (g_full; the owner, 2026-12-06: "have the option to shut splitscreen
-// off"): both views are the whole picture. The camera loop (0x1B83E0) draws the view cameras from the last to the
-// first, and the first, "the screen", clears its whole rectangle (colour and depth) before it draws: Player 2's
-// view is drawn first and Player 1's over all of it, so only Player 1's is seen. Player 2's is drawn all the same,
-// because a view camera that is left out is not set up either (the loop skips all of it at 0x1B851C), and a
-// Player's own code asks his view camera where things are while it runs (AsSecond): left out, the partner would
-// aim and choose its targets by the last frame its view was drawn in. With his view the whole picture, as a lone
-// player's is, the game is to him what it is to one who plays alone.
 void Rects(X86Context& ctx) {
     uint32_t view = kernel::R32(kViewPointer), second = ViewCamera2();
     if (!view || !second) return;
     uint32_t w = kernel::R32(view + 0xA4), h = kernel::R32(view + 0xA8);
-    bool whole = g_one_view || g_full;
+    bool whole = g_one_view;
     uint32_t first = kernel::R32(view + kViewCameras), ecx = ctx.ecx;
     ctx.ecx = first;
     kernel::CallGuest(ctx, kernel::R32(kernel::R32(first)), {0, 0, whole ? w : w / 2, h});
     ctx.ecx = second;
-    if (g_full) kernel::CallGuest(ctx, kernel::R32(kernel::R32(second)), {0, 0, w, h});
-    else kernel::CallGuest(ctx, kernel::R32(kernel::R32(second)), {w / 2, 0, w / 2, h});
+    kernel::CallGuest(ctx, kernel::R32(kernel::R32(second)), {w / 2, 0, w / 2, h});
     ctx.ecx = ecx;
     kernel::W16(g_no_texture + 8, g_one_view ? 1 : 2);
     game_view::SetSplit(!whole);
     if (g_one_view) LOGI("coop: one view because: %s", g_scene_why);
-    LOGI("coop: views: %s", g_one_view ? "one (a scene)" : g_full ? "Player 1 has the whole picture (the computer partner's Full screen; Player 2's view is drawn under it)" : "side by side");
+    LOGI("coop: views: %s", g_one_view ? "one (a scene)" : "side by side");
 }
 
 void SplitOn(X86Context& ctx) {
@@ -516,22 +506,11 @@ uint32_t HumanTemplate(X86Context& ctx) {
     return found ? found : now;
 }
 
-bool PartnerWanted();  // companion.cpp: the computer is to play Player 2
 void SpawnSecond(X86Context& ctx) {
     static uint32_t matrix = mem::AllocSystem(64);
     std::memcpy(kernel::HostPtr(matrix), kernel::HostPtr(g_player_object + kMatrix), 64);
     float pos[3];
     for (int i = 0; i < 3; i++) pos[i] = ReadF(g_player_object + kPosition + i * 4) + ReadF(g_player_object + kMatrix + i * 4);  // + right
-    // While the computer is to play Player 2 he is made in Player 1's very place: a place that can be stood on and
-    // left. The two walk through each other then (the hook of 0x24B00), and the partner steps back out of him or
-    // goes after him. A metre to Player 1's right is whatever is there: on the landing 03c begins on it is outside
-    // the railing, and the partner stood there for three to five seconds at every start of that level until it was
-    // put beside him (the streets route's runs z1 to z6, 66 s; run s2_arrive). For a person it stays the metre to
-    // the right: two persons in one place stop each other. (S2_TEST_SPAWN_AS_BEFORE=1: that metre for the partner
-    // too.)
-    static const bool spawn_as_before = std::getenv("S2_TEST_SPAWN_AS_BEFORE") != nullptr;
-    if (PartnerWanted() && !spawn_as_before)
-        for (int i = 0; i < 3; i++) pos[i] = ReadF(g_player_object + kPosition + i * 4);
     std::memcpy(kernel::HostPtr(matrix + 0x30), pos, 12);
     bool back = g_return.valid;
     // back where he stood when the game saved. (Not when a scene was on at that moment: in suffering2_011.log the
@@ -595,18 +574,9 @@ void Dump(const char* what, uint32_t at, uint32_t bytes) {
 // from the object manager's list, so nothing here outlives the object it points at.
 //   S2_COOP=1             on, whatever the setting (tests)
 //   S2_COOP_SPAWN=<frame> on from that frame (tests with timed controller scripts)
-uint32_t g_mode_setting = 0;  // 0 off, 1 split screen on this PC (two people)
-// "Experimental AI" (the tenth row of the game's own Gameplay Settings page, menu.cpp; "experimental_ai" in the
-// settings file): the computer plays Player 2 (companion.cpp). 0 off, 1 in split screen, 2 "Full screen": Player 1
-// has the whole picture and the partner plays along beside him (g_full, Rects). The owner, 2026-12-06: "the setting
-// should be in the gameplay menu as experimental ai, and have the option to shut splitscreen off". It does not ask
-// what the Co-op row says: the computer plays Player 2 whenever this is on.
-uint32_t g_ai_setting = 0;
-bool PartnerWanted();        // companion.cpp: the computer is to play Player 2 (this setting, or a test's switch)
-// the picture is to be two views side by side, by the settings (view.cpp shapes the picture by it, menu.cpp says so)
-bool SplitPicture() { return g_ai_setting == 1 || (g_ai_setting == 0 && g_mode_setting == 1); }
-void PartnerFrame(X86Context& ctx);  // companion.cpp
-bool PartnerPlays();         // companion.cpp: the computer is playing Player 2 at this moment
+uint32_t g_mode_setting = 0;  // 0 off, 1 split screen on this PC
+// (The computer as Player 2, "Experimental AI" of version 95, was taken out again on the owner's word, 2026-12-12:
+// "revert the AI update ... there were some bug fixes with the AI, so keep those, just want the AI gone".)
 void GhostFrame(X86Context& ctx);  // ghost.cpp (tests: Player 1 walks a recorded route)
 double GhostRouteSeconds();        // ghost.cpp (tests): the second of that route now, -1 without one
 // Player 2's own look (decided 2026-11-25: each player's settings are his own; since 2026-11-27 both players set
@@ -1196,9 +1166,7 @@ void LetGoOfGround(X86Context& ctx, uint32_t player) {
     kernel::W16(ground + 0x60, 0);
     ctx.ecx = ecx, ctx.eax = eax;
 }
-// (`own`: into Player 1's very place, not onto his trail. The computer partner asks for it when the scene a level
-// begins with is over, see companion.cpp, "play begins".)
-void BesideFirst(X86Context& ctx, bool own = false) {
+void BesideFirst(X86Context& ctx) {
     if (!g_second || !g_second_object || !g_player_object) return;
     static uint32_t matrix = mem::AllocSystem(64);
     std::memcpy(kernel::HostPtr(matrix), kernel::HostPtr(g_player_object + kMatrix), 64);
@@ -1208,7 +1176,7 @@ void BesideFirst(X86Context& ctx, bool own = false) {
     // (While Player 1 is in the air, "about level with him" is wider: the place he took off from is the place to
     // stand on until he is two and a half metres above or below it. His own place in the air comes after that.)
     const float level = FirstInAir() && !TrailAsBefore() ? 2.5f : 1.2f;
-    for (size_t k = own ? 0 : g_trail.size(); k-- > 0;) {
+    for (size_t k = g_trail.size(); k-- > 0;) {
         const float* t = g_trail[k].at;
         float flat = (t[0] - first[0]) * (t[0] - first[0]) + (t[2] - first[2]) * (t[2] - first[2]), up = std::fabs(t[1] - first[1]);
         if (flat < 0.9f * 0.9f || flat > 4.0f * 4.0f || up > level) continue;
@@ -1643,7 +1611,6 @@ void Session(X86Context& ctx, bool wanted) {
 // game takes START from controller 1 only, so pad.cpp passes it on there. His BACK the game does not see (the map
 // is Player 1's).
 std::atomic<bool> g_teleport2{false}, g_start2{false};
-std::atomic<bool> g_teleport2_own{false};  // (with g_teleport2: into Player 1's very place, the computer partner's "play begins")
 bool SecondStart() { return g_start2.load(); }
 // Pause by either player (decided 2026-11-25: "if it pauses for one player, it should pause for both", and the other
 // player is told who is in the pause menu, in the game's own menu look). The game takes its menus' input from
@@ -2627,7 +2594,7 @@ void DetailFrame(X86Context& ctx) {
         if (n != marks) {
             marks = n;
             LOGR("mark: state at the mark (%s): frame %llu, %s, %s", why.c_str(), (unsigned long long)g_frames,
-                 !in ? "no level in play" : g_one_view ? "one view (a scene)" : second ? (g_full ? "the computer partner's Full screen" : "split screen") : "one player",
+                 !in ? "no level in play" : g_one_view ? "one view (a scene)" : second ? "split screen" : "one player",
                  g_paused_now ? "paused" : "not paused");
             if (in) {
                 LOGR("mark: Player 1 at %.2f %.2f %.2f facing %.0f, state %08X flags %08X health %.0f; his camera at %.2f %.2f %.2f looking %.2f %.2f %.2f, mode %u (%u on its stack), flags %08X",
@@ -2776,7 +2743,7 @@ void DetailFrame(X86Context& ctx) {
                            c.flags);
     };
     n += std::snprintf(line + n, sizeof line - size_t(n), "f %llu %.1f %c%s", (unsigned long long)g_frames, ms,
-                       g_one_view ? 'O' : g_cab ? 'C' : second ? (g_full ? 'F' : 'S') : 'A', g_paused_now ? "p" : g_stopped_now ? "m" : "");
+                       g_one_view ? 'O' : g_cab ? 'C' : second ? 'S' : 'A', g_paused_now ? "p" : g_stopped_now ? "m" : "");
     player(1, g_player, g_player_object, c1);
     if (second) player(2, g_second, g_second_object, c2);
     else n += std::snprintf(line + n, sizeof line - size_t(n), " | 2 - | c2 -");
@@ -2959,7 +2926,7 @@ void Frame(X86Context& ctx) {
         const char* v = std::getenv("S2_COOP_SPAWN");
         return v ? uint64_t(std::atoll(v)) : 0;
     }();
-    static const bool forced = std::getenv("S2_COOP") != nullptr || std::getenv("S2_COOP_BOT") != nullptr;
+    static const bool forced = std::getenv("S2_COOP") != nullptr;
     ++g_frames;
     {   // The per-frame record only reads: a read it gets wrong (an object the game has just let go of) leaves that
         // frame's line out and is noted, and never ends the game (three of the four crashes of the owner's
@@ -3023,19 +2990,7 @@ void Frame(X86Context& ctx) {
     }
     static const uint64_t off_at = std::getenv("S2_COOP_OFF") ? uint64_t(std::atoll(std::getenv("S2_COOP_OFF"))) : 0;  // tests
     bool test_on = (forced || (spawn_at && g_frames + 61 >= spawn_at)) && !(off_at && g_frames >= off_at);
-    g_wanted = test_on || g_mode_setting == 1 || PartnerWanted();  // (two people, or the computer as Player 2: companion.cpp)
-    {   // the computer partner's "Full screen": Player 1 has the whole picture (Rects). S2_COOP_BOT=2: tests.
-        static const bool test = [] {
-            const char* v = std::getenv("S2_COOP_BOT");
-            return v && *v == '2';
-        }();
-        bool full = PartnerWanted() && (test || g_ai_setting == 2);
-        if (full != g_full) {
-            g_full = full;
-            LOGR("coop: the computer partner's Full screen is %s", full ? "on: Player 1 has the whole picture, and Player 2 plays on" : "off");
-            Rects(ctx);
-        }
-    }
+    g_wanted = test_on || g_mode_setting == 1;
     Session(ctx, g_wanted);
     FillGuns(ctx);
     VisionStep(ctx);
@@ -3053,7 +3008,7 @@ void Frame(X86Context& ctx) {
     // scripted runs into a level
     static const bool god = std::getenv("S2_TEST_GOD") != nullptr;
     if (god && g_player && kernel::R32(g_player + 0x1E) != 1) kernel::W32(g_player + 0x1E, 1);
-    // (S2_TEST_GOD=2: nor Player 2: runs that test only how the computer partner follows)
+    // (S2_TEST_GOD=2: nor Player 2)
     static const bool god2 = god && !std::strcmp(std::getenv("S2_TEST_GOD"), "2");
     if (god2 && g_second && mem::Spans(g_second, 0x30) && kernel::R32(g_second + 0x1E) != 1) kernel::W32(g_second + 0x1E, 1);
     TestEnemy(ctx);
@@ -3073,7 +3028,6 @@ void Frame(X86Context& ctx) {
     GhostFrame(ctx);
     TestSendAt(ctx);
     TrailStep();
-    PartnerFrame(ctx);  // the computer partner decides what controller 2 presses (companion.cpp)
     Ears();
     {   // S2_TEST_MORAL=<frame>,<player 1 or 2>,<change>: the game's own morality change (0x46B60: this = Player, a
         // float) for that player at that frame, to see the moment it sets off
@@ -3215,10 +3169,9 @@ void Frame(X86Context& ctx) {
         }
         game_menu::PauseTitle(ctx, g_pauser.load());
     }
-    const bool put2 = g_teleport2.exchange(false), own = g_teleport2_own.exchange(false);  // (the second never outlives the first)
-    if (put2 && g_second_object && !g_one_view && !g_cab) {
-        BesideFirst(ctx, own);
-        LOGI(own ? "coop: Player 2 begins in Player 1's place (the computer plays him and the level's play begins)" : "coop: Player 2 teleports to Player 1 (A+B+X+Y held five seconds)");
+    if (g_teleport2.exchange(false) && g_second_object && !g_one_view && !g_cab) {
+        BesideFirst(ctx);
+        LOGI("coop: Player 2 teleports to Player 1 (A+B+X+Y held five seconds)");
         // (his way out of a camera that is stuck, too: when it is not in its following mode or is not his, it is made
         // anew; first person and what he uses have their own modes and are left alone)
         CameraNow c = CameraOf(g_camera2_object);
@@ -3257,9 +3210,7 @@ void Frame(X86Context& ctx) {
             }
         }
         gpu::g_split_vertical = true;
-        // (the computer partner's Full screen: there is one view to see, so no bar, and with it none of the health
-        // bars the runtime draws into the halves)
-        if (!over_all && !g_full) gpu::g_split_divider = 2;
+        if (!over_all) gpu::g_split_divider = 2;
         // ... and Player 2's health bar, drawn by the runtime where his half's HUD would have it (the game's HUD
         // keeps one set of values, Player 1's). A Player's health is the float at +0x16, of the most at +0x1A.
         // Player 2's most is Player 1's: the game's own difficulty (until 2026-11-27 it was Player 1's divided by
@@ -3298,7 +3249,6 @@ void Frame(X86Context& ctx) {
                 uint32_t eye = cams[v] && mem::Spans(cams[v], 0x284) ? kernel::R32(cams[v] + 0xA0) : 0;
                 float distance = eye ? ReadF(cams[v] + 0x280) : 0;
                 bool shown = !g_down_until && !g_cab;  // (Player 2 is out of sight while he is down, and sees nothing himself; nor on the truck ride: "i also saw the orange marker when there shouldnt be one", the owner, 2026-11-30)
-                if (g_full && v == 1) shown = false;  // (nobody sees Player 2's view)
                 if (eye && mem::Spans(eye, 0x60) && distance > 1e-4f && partner[v] && shown) {
                     float m[16], d[3];
                     std::memcpy(m, kernel::HostPtr(eye + kMatrix), 64);
@@ -3475,7 +3425,7 @@ void Frame(X86Context& ctx) {
             }
         LOGI("state: Player 1 %08X %08X %02X meter %.0f morality %.0f%s; %u view cameras, %s%s", kernel::R32(g_player + 0xB0), kernel::R32(g_player + 0xBC), kernel::R32(g_player + 0xC0) & 0x7F,
              ReadF(g_player + 0x48A), ReadF(g_player + 0x482), two, view ? kernel::R32(view + kViewCount) : 0,
-             g_one_view ? "one view" : g_second_object ? (g_full ? "the computer partner's Full screen" : "split") : "alone", zoom);
+             g_one_view ? "one view" : g_second_object ? "split" : "alone", zoom);
     }
     {   // The game's own slow motion, for the record: the scale of its clock (0x3934A4 +0x2C; the level's Time Scale
         // objects set it, for a vision or a change of form). One line when it has settled at a new value, or has
@@ -3718,25 +3668,7 @@ X86_FUNC(sub_00024B00) {
         kernel::Return(ctx, 0, 0);
         return;
     }
-    // The computer partner never stands in Player 1's way (companion.cpp). Two players stop each other dead in this
-    // game: each is moved by a Collider of his own, the movement question of one finds the other's, and the solver
-    // then takes the whole step back (see "the stand-in bodies"). A person on the second controller walks out of
-    // the way; the computer, which follows a few steps behind, stood in a doorway Player 1 turned back to and kept
-    // him there (run after1_building_nf, 14.8 s). So while the computer plays Player 2, each player's movement
-    // question passes the other's Collider by, the engine's own way: the "not for questions" mark for the length of
-    // the question (as 0x16820 does with his weapons). They walk through each other; everything else finds both as
-    // before. (S2_BOT_SOLID=1: as with a person, for tests.)
-    uint32_t self = ctx.ecx, passed_by = 0;
-    static const bool solid = std::getenv("S2_BOT_SOLID") != nullptr;
-    if (!solid && game_coop::g_player && game_coop::g_second && (self == game_coop::g_player || self == game_coop::g_second) && game_coop::PartnerPlays()) {
-        uint32_t other = game_coop::ProxyOf(self == game_coop::g_player ? game_coop::g_second : game_coop::g_player);
-        if (other && !(kernel::R32(other + 8) & 0x400000)) kernel::W32(other + 8, kernel::R32(other + 8) | 0x400000), passed_by = other;
-    }
     __imp__sub_00024B00(ctx, base);
-    // (the mark comes off the same object: if the other player ended meanwhile, a level's exit, nothing is written)
-    if (passed_by && game_coop::g_player && game_coop::g_second && (self == game_coop::g_player || self == game_coop::g_second) &&
-        game_coop::ProxyOf(self == game_coop::g_player ? game_coop::g_second : game_coop::g_player) == passed_by)
-        kernel::W32(passed_by + 8, kernel::R32(passed_by + 8) & ~0x400000u);
     game_coop::g_running = before;
 }
 
@@ -4061,7 +3993,7 @@ constexpr uint32_t kTimer = 0x384B78, kTimerFlags = 0xA0, kTimeStopped = 1;
 
 bool TwoLayers() {
     uint32_t timer = kernel::R32(kTimer);
-    return g_second && ViewCamera2() && !g_one_view && !g_full && timer && !(kernel::R32(timer + kTimerFlags) & kTimeStopped);
+    return g_second && ViewCamera2() && !g_one_view && timer && !(kernel::R32(timer + kTimerFlags) & kTimeStopped);
 }
 
 struct Layer {
@@ -4116,15 +4048,6 @@ X86_FUNC(sub_001131F0) {
     using namespace game_coop;
     static const bool all = std::getenv("S2_COOP_FLASH_ALL") != nullptr;
     int whose = all || g_flash_inside || !g_second || !g_second_object || !ViewCamera2() || g_one_view ? 0 : FlashOwner(ctx.ecx, kernel::R32(ctx.esp + 4));
-    if (g_full && whose) {
-        // The computer partner's Full screen: the picture is Player 1's alone. Player 2's own flash (he is hurt) is
-        // not drawn at all; Player 1's is drawn as the game has it, across the picture.
-        if (whose == 2) {
-            kernel::Return(ctx, 0, 1);
-            return;
-        }
-        whose = 0;
-    }
     if (!whose) {
         // one of the creature's pictures (see "the creature form's picture"): for the player who is the creature
         int rage = all || g_flash_inside ? -1 : RagePictureHalf(ctx.ecx, kernel::R32(ctx.esp + 4));
@@ -4284,7 +4207,7 @@ bool InRage(uint32_t player) {
 }
 bool IsCreature(uint32_t player) { return Form(player) == 0x80000; }
 uint32_t RagePlayer(int which) { return which == 0 ? g_player : g_second && g_second_object ? g_second : 0; }
-bool TwoViews() { return g_second && g_second_object && ViewCamera2() && !g_one_view && !g_full; }
+bool TwoViews() { return g_second && g_second_object && ViewCamera2() && !g_one_view; }
 int RageKind(uint32_t id) {
     for (int k = 0; id && k < 3; k++)
         if (id == g_rage_ids[k]) return k + 1;
@@ -6816,46 +6739,6 @@ void TestPut(X86Context& ctx) {
     }
 }
 
-// The computer partner (companion.cpp) asks a ladder, a ledge or a door whether Player 2 could use it from where he
-// stands: the thing's method +0xAC, which a Player's once-a-frame method asks when the button is pressed (3 is no; the
-// second word: it is what he looks at). His +0x340, the handle of what he could use, was empty at the foot of a
-// ladder Player 1 had climbed for as long as the partner stood there (run after2_streets), so it asks the thing itself,
-// as S2_TEST_SPOT below does. Called from the frame's hook only.
-uint32_t g_could_use[2] = {3, 3};  // the thing's two answers the last time it was asked: plain, and as what he looks at
-bool SecondCouldUse(X86Context& ctx, uint32_t object) {
-    g_could_use[0] = g_could_use[1] = 3;
-    if (!object || !g_second_object || !Whole(object, 0x114)) return false;
-    switch (ClassOf(object)) {
-        case 0x671882A1:  // Ladder
-        case 0xEC32498A:  // Clamber Point (a ledge)
-        case 0x3F4C759C:  // Switch (a door)
-            break;
-        default:
-            return false;
-    }
-    uint32_t self = kernel::R32(object + kClassObject);
-    if (!self || !mem::Spans(self, 0x90)) return false;
-    // (A door whose use is locked, bit 3 of its word +0x46 off, is not asked: it would answer 1, "locked", and the
-    // question itself spends the first Player's key for that door if he has one and unlocks it, whoever asks:
-    // 0xE76CD on. companion.cpp UseLocked.)
-    if (ClassOf(object) == 0x3F4C759C && !(kernel::R32(self + 0x46) & 8)) {
-        g_could_use[0] = g_could_use[1] = 1;
-        return false;
-    }
-    uint32_t methods = kernel::R32(self);
-    if (!methods || !Whole(methods, 0xB0)) return false;
-    uint32_t method = kernel::R32(methods + 0xAC), ecx = ctx.ecx;
-    if (method < 0x10000 || method >= 0x400000) return false;  // (not code of the game)
-    ListAsSecond as(true);
-    ctx.ecx = self;
-    uint32_t plain = kernel::CallGuest(ctx, method, {g_second_object, 0});
-    ctx.ecx = self;
-    uint32_t looking = kernel::CallGuest(ctx, method, {g_second_object, 1});
-    ctx.ecx = ecx;
-    g_could_use[0] = plain, g_could_use[1] = looking;
-    return plain != 3 || looking != 3;
-}
-
 // S2_TEST_SPOT=<frame>,<class id in hex>,<which>[,<who 1 or 2>[,<floor>]]: finds a place from which that player can
 // use the <which>-th loaded object of that class. From that frame on he is put at one place after another round the
 // object (0.8, 1.2 and 1.6 m from it, every 30 degrees, facing it, at the object's height plus <floor> metres: a
@@ -7422,8 +7305,7 @@ void TestSendAt(X86Context& ctx) {
             // ("Messages" 10000 and 10001 are none: the thing's own method +0xE0 is called with 0 or 1, "your use is
             // not allowed" and "is allowed". That is how the game locks and unlocks a door or a switch (0xE774B
             // unlocks one with Player 1's key that way). Message 14, Lock, sent by hand does not lock a Switch:
-            // run d3_door_locked. For the partner at a door that was locked behind Player 1: companion.cpp
-            // UseLocked.)
+            // run d3_door_locked.)
             if (message == 0x10000 || message == 0x10001) {
                 const uint32_t self = cls == 0x3F4C759C ? kernel::R32(target + kClassObject) : 0, methods = self ? kernel::R32(self) : 0;
                 const uint32_t method = methods ? kernel::R32(methods + 0xE0) : 0;
@@ -7527,14 +7409,11 @@ void Ui(double) {
     float left = gpu::g_picture[0].load(), top = gpu::g_picture[1].load(), vw = gpu::g_picture[2].load(), vh = gpu::g_picture[3].load();
     if (vw < 16 || vh < 16) return;
     ImDrawList* draw = ImGui::GetForegroundDrawList();
-    // (the computer partner's Full screen: the picture is Player 1's view alone; the arrow over the partner's head
-    // is all there is of this layer)
-    const bool full = g_full;
-    if (!full) AmmoOfSecond(draw, left, top, vw, vh);
-    for (int view = 0; view < (full ? 1 : 2); view++) {
+    AmmoOfSecond(draw, left, top, vw, vh);
+    for (int view = 0; view < 2; view++) {
         float ax = gpu::g_partner_arrow[view].x.load(), ay = gpu::g_partner_arrow[view].y.load();
         if (ax < 0) continue;
-        float x0 = full ? left : left + vw * 0.5f * float(view), width = full ? vw : vw * 0.5f;
+        float x0 = left + vw * 0.5f * float(view), width = vw * 0.5f;
         float cx = x0 + std::clamp(ax, 0.03f, 0.97f) * width, tip = top + std::clamp(ay, 0.06f, 0.97f) * vh;
         float h = vh / 48.0f, w = h * 0.95f, edge = std::max(1.5f, vh / 540.0f);
         ImVec2 a(cx - w, tip - h), b(cx + w, tip - h), c(cx, tip);

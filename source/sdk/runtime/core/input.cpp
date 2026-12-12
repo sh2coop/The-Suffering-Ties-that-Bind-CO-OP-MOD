@@ -14,6 +14,10 @@
 
 #include <SDL3/SDL.h>
 
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
 #include "app/app.h"
 #include "core/log.h"
 #include "core/padsource.h"
@@ -30,6 +34,7 @@ SDL_Gamepad* g_pads[4] = {};
 // before one that Parsec or the like made for a friend far away (the ports below, Arrange and PickFirst)
 Source g_source[4] = {};
 bool Left(SDL_Gamepad* pad);
+const char* ReadThrough(SDL_Gamepad* pad);
 bool Remote(int port) { return g_pads[port] && g_source[port] == Source::Remote; }
 // (cannot tell: as before; a real controller is not read while a test has its own)
 bool Nearby(int port) { return g_pads[port] && g_source[port] != Source::Remote && !Left(g_pads[port]); }
@@ -114,6 +119,8 @@ void AddPad(SDL_JoystickID id) {
     const char* serial = SDL_GetGamepadSerial(*slot);
     LOGI("input: controller %d: %s (%s; SDL type %d, connection %d, serial %s)", int(slot - g_pads) + 1, SourceName(s), why.c_str(),
          int(SDL_GetGamepadType(*slot)), int(SDL_GetGamepadConnectionState(*slot)), serial ? serial : "none");
+    const char* path = SDL_GetGamepadPath(*slot);
+    LOGI("input: controller %d is read through %s (path %s)", int(slot - g_pads) + 1, ReadThrough(*slot), path ? path : "none");
 }
 
 void RemovePad(SDL_JoystickID id) {
@@ -291,12 +298,39 @@ void PickFirst() {
         }
 }
 
+// [local change, The Suffering: Ties That Bind] the log says whenever the game's window goes behind another or comes
+// back in front, and for each port what its controller is read through: through XInput or HIDAPI it keeps working
+// behind another window, through Windows.Gaming.Input (WGI) it hands the game nothing until the window is in front
+const char* ReadThrough(SDL_Gamepad* pad) {
+    const char* path = SDL_GetGamepadPath(pad);
+    if (SDL_IsJoystickVirtual(SDL_GetGamepadID(pad))) return "SDL's own (a test's)";
+    if (path && !std::strncmp(path, "XInput#", 7)) return "XInput (works behind another window)";
+    if (path && (std::strstr(path, "hid#") || std::strstr(path, "HID#") || std::strstr(path, "\\\\?\\"))) return "HIDAPI (works behind another window)";
+    return "Windows.Gaming.Input (nothing while another window is in front)";
+}
+void SayFront() {
+    static int was = -1;
+    DWORD owner = 0;
+    HWND front = GetForegroundWindow();
+    if (front) GetWindowThreadProcessId(front, &owner);
+    int now = owner == GetCurrentProcessId() ? 1 : 0;
+    if (now == was) return;
+    was = now;
+    char title[96] = "";
+    if (!now && front) GetWindowTextA(front, title, sizeof title);
+    LOGI("input: the game's window is %s%s%s", now ? "in front" : "behind another window", !now && front ? ": " : "", title);
+    for (int i = 0; i < 4; i++)
+        if (g_pads[i]) LOGI("input:   controller %d (%s) is read through %s", i + 1, SDL_GetGamepadName(g_pads[i]), ReadThrough(g_pads[i]));
+}
+
 // once a millisecond at most, however many ports and threads read
 void UpdatePads() {
     static uint64_t last = 0;
     uint64_t now = SDL_GetTicks();
     if (!g_sdl || now == last) return;
     last = now;
+    static uint64_t front_checked = 0;
+    if (now - front_checked >= 250) front_checked = now, SayFront();
     PressTestPads();
     SDL_PumpEvents();
     SDL_Event e;
@@ -310,13 +344,21 @@ void UpdatePads() {
 
 void Init() {
     if (g_sdl) return;  // started already for the game code window
-    // WGI reads the triggers apart and HIDAPI takes PlayStation and Switch pads. Reads come from the guest's threads,
-    // so SDL's own thread takes the device notices.
+    // Xbox controllers (and the ones Parsec, Steam or ViGEm make, which are Xbox 360 controllers to Windows) are read
+    // through XInput, which reads the triggers apart and keeps reading while the game's window is not the one in
+    // front. HIDAPI takes PlayStation and Switch pads (read from the device itself, in front or not), and
+    // Windows.Gaming.Input any other. Reads come from the guest's threads, so SDL's own thread takes the device notices.
+    // [local change, The Suffering: Ties That Bind] Until version 98 every controller was read through
+    // Windows.Gaming.Input (XInput off), which hands a program nothing while its window is not in front: the owner
+    // plays split screen with a friend over Parsec, and whenever another window was in front the friend's controller
+    // was dead (the owner's sessions 47 to 49 of 2026-12-12: START at 48.0 s did nothing, a held stick read "0 0"; the
+    // record, which reads XInput itself, saw the presses). WGI still takes the controllers XInput does not know.
     SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_WGI, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");
-    SDL_SetHint(SDL_HINT_XINPUT_ENABLED, "0");
+    // S2_NO_XINPUT=1: as before version 98 (for a before test)
+    SDL_SetHint(SDL_HINT_XINPUT_ENABLED, std::getenv("S2_NO_XINPUT") ? "0" : "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "0");
     if (!SDL_Init(SDL_INIT_GAMEPAD)) {
         LOGE("input: SDL failed to start, no controllers: %s", SDL_GetError());

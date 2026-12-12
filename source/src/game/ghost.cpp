@@ -1,8 +1,8 @@
 // A test's Player 1 that walks a route a person walked (tests only: S2_TEST_GHOST=<route file>[@<seconds>][+<route
 // file>...]).
 //
-// The computer partner (companion.cpp) follows Player 1, so a test of it needs a Player 1 who goes where a person
-// goes: through doorways, up stairs, off a balcony, over a ledge, up a ladder. Random buttons (tools\monkey.py) do not
+// Written for the computer partner of version 95 (taken out on 2026-12-12), kept for tests that need a Player 1
+// who goes where a person goes: through doorways, up stairs, off a balcony, over a ledge, up a ladder. Random buttons (tools\monkey.py) do not
 // leave the room they start in. The session record has every frame of a real session (coop.cpp DetailFrame: Player
 // 1's place, facing, state and what he uses), and tools\route.py turns a stretch of it into a route file: fifteen rows
 // a second of
