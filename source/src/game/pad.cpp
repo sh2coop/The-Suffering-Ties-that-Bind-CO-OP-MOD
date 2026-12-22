@@ -38,6 +38,7 @@
 
 namespace game_coop {
 void Controller2(input::Pad& p);  // coop.cpp
+void Controller1(input::Pad& p);  // Player 1's teleport hold
 bool SecondStart();               // Player 2 is pressing START: the pause is both players'
 void SecondLook(input::Pad& p);   // Player 2's own look settings, on his right stick
 void GhostPad(input::Pad& p);     // ghost.cpp (tests): controller 1 walks a recorded route
@@ -218,6 +219,16 @@ void Init() {
 // reads of port 0 so far: one a frame while the game runs (watchdog.cpp)
 uint64_t Polls() { return g_polls.load(); }
 
+// (S2_TEST_SCRIPT_FROM_LEVEL=1: the scripts' times count from the moment a level is first in play, not from the game's
+// start: with other work on this PC a level took anything from 20 to 95 s to load, and the presses came before it)
+double ScriptTime() {
+    static const bool from_level = std::getenv("S2_TEST_SCRIPT_FROM_LEVEL") != nullptr;
+    if (!from_level) return Now();
+    static double began = -1;
+    if (began < 0 && game_coop::InLevel()) began = Now(), LOGR("pad: the scripts' time begins");
+    return began < 0 ? -1 : Now() - began;
+}
+
 void Hook(int port, input::Pad& p) {
     // A hidden test run (XBE_TEST_HIDDEN, tools/run.ps1) plays its scripts and nothing else: the
     // controllers plugged into this PC are the owner's, in his hands for whatever he is doing meanwhile. (Found
@@ -238,7 +249,7 @@ void Hook(int port, input::Pad& p) {
         static const std::vector<Press> script2 = LoadScript(std::getenv("S2_PAD_SCRIPT2") ? std::getenv("S2_PAD_SCRIPT2") : "pad_script2.txt");
         if (!script2.empty()) {
             p.connected = true;
-            double t = Now();
+            double t = ScriptTime();
             for (const Press& s : script2)
                 if (t >= s.at && t < s.at + s.len) Apply(s.buttons, p);
         }
@@ -256,10 +267,11 @@ void Hook(int port, input::Pad& p) {
     // (S2_PAD_SCRIPT=<file> names another script file than pad_script.txt)
     static const std::vector<Press> script = LoadScript(std::getenv("S2_PAD_SCRIPT") ? std::getenv("S2_PAD_SCRIPT") : "pad_script.txt");
     g_polls++;
-    double t = Now();
+    double t = ScriptTime();
     p.connected = true;
     for (const Press& s : script)
         if (t >= s.at && t < s.at + s.len) Apply(s.buttons, p);
+    t = Now();
     {
         std::lock_guard<std::mutex> lock(g_lock);
         if (g_live.at >= 0 && t >= g_live.at && t < g_live.at + g_live.len) Apply(g_live.buttons, p);
@@ -269,6 +281,7 @@ void Hook(int port, input::Pad& p) {
 #endif
     game_coop::GhostPad(p);
     game_coop::TestLedgePad(0, p);
+    game_coop::Controller1(p);  // co-op takes Player 1's teleport hold
     if (game_coop::PausedBySecond()) {  // Player 2's pause menu: his controller is the menu's, Player 1 waits
         bool connected = p.connected;
         p = game_coop::SecondRaw();

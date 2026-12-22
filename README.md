@@ -69,7 +69,8 @@ menu is Player 1's, the other one is Player 2's.
   round it in its own light. Guns never run out of ammunition, for both.
 - A creature that jumps on one player holds that player alone: he shakes it off with his own controller while
   the other fights on.
-- Player 2 stuck or left behind? He holds A+B+X+Y for five seconds and is beside Player 1.
+- Stuck or left behind? Either player holds A+B+X+Y for five seconds and is beside the other one. (If Player 1 jumps
+  ahead to Player 2 past a place where a scene should begin, he walks back to it to set it off.)
 - On the truck ride (chapter 10) Player 1 has the truck's gun and Player 2 rides in the cab: his half looks out
   from the passenger's seat, and his right stick turns it between the driver and the side window.
 - Either player can pause; the pause menu says who did, and that player uses it.

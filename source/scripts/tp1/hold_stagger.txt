@@ -1,0 +1,6 @@
+# ... and lets them go one after the other: the game must see none of the last ones
+30 A+B+X+Y 5.6
+35.6 B+X+Y 0.3
+35.9 X+Y 0.3
+36.2 Y 0.4
+40 LS 2

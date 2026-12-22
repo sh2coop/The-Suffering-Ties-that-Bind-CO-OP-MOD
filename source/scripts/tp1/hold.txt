@@ -1,0 +1,2 @@
+# Player 1 holds A, B, X and Y for 5.6 s (the teleport to Player 2)
+30 A+B+X+Y 5.6

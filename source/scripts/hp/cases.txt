@@ -7,3 +7,9 @@ realsave | 03_Streets_South\03a_Streets | 170 | scripts\hp\save_late.txt | scrip
 kill | 03_Streets_South\03a_Streets | 170 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_COOP_BLOW=200,1500,1620 |
 # (after realsave, in the same save tree) that save loaded in single player: the game's own 200, his share of it
 loadback |  | 150 | scripts\load_newest.txt |  | S2_COOP_BLOW=20,3000,4200,5400,6600 |
+# real blows (04a: the people shoot at Player 1 when nobody plays), and the creature form
+enemy | 04_Streets_East\04a_Truck_Chase | 150 |  | scripts\ledge\p2_idle.txt | S2_COOP=1 |
+enemy_before | 04_Streets_East\04a_Truck_Chase | 150 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_COOP_FIRST_AS_BEFORE=1 |
+# a level's exit in co-op: the most health is the game's own when the level is saved, raised again in the next one
+exit | 03_Streets_South\03a_Streets | 130 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_COOP_BLOW=20,1200;S2_COOP_EXIT=1500 |
+creature | 03_Streets_South\03a_Streets | 200 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_TEST_STORY_FORM=500,500;S2_COOP_BLOW=20,400,750,850,1200 |

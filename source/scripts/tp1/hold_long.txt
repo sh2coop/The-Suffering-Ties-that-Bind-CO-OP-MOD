@@ -1,0 +1,2 @@
+# held on for long: Player 2 is down when the five seconds are over, Player 1 goes when he is back
+16.5 A+B+X+Y 16

@@ -1,0 +1,4 @@
+# (S2_TEST_SPOT has found the place at the ladder) X: onto it, then the hold while he hangs there
+38 X 0.4
+40.5 A+B+X+Y 5.6
+54 LS 2

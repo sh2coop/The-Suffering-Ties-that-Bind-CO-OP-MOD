@@ -1,0 +1,11 @@
+# Player 1's teleport to Player 2 (coop.cpp Controller1, BesideSecond)
+walk | 03_Streets_South\03a_Streets | 170 | scripts\tp1\hold_stagger.txt | scripts\tp1\p2_walk.txt | S2_COOP=1;S2_TEST_GOD=2;S2_TEST_SCRIPT_FROM_LEVEL=1 |
+short | 03_Streets_South\03a_Streets | 170 | scripts\tp1\hold_short.txt | scripts\tp1\p2_walk.txt | S2_COOP=1;S2_TEST_GOD=2;S2_TEST_SCRIPT_FROM_LEVEL=1 |
+both | 03_Streets_South\03a_Streets | 170 | scripts\tp1\hold.txt | scripts\tp1\p2_both.txt | S2_COOP=1;S2_TEST_GOD=2;S2_TEST_SCRIPT_FROM_LEVEL=1 |
+solo | 03_Streets_South\03a_Streets | 170 | scripts\tp1\hold.txt |  | S2_TEST_GOD=1;S2_TEST_SCRIPT_FROM_LEVEL=1 |
+fp | 03_Streets_South\03a_Streets | 170 | scripts\tp1\hold_fp.txt | scripts\tp1\p2_walk.txt | S2_COOP=1;S2_TEST_GOD=2;S2_TEST_SCRIPT_FROM_LEVEL=1 |
+creature | 03_Streets_South\03a_Streets | 170 | scripts\tp1\hold_creature.txt | scripts\tp1\p2_walk.txt | S2_COOP=1;S2_TEST_GOD=2;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_STORY_FORM=700,2400 |
+pause | 03_Streets_South\03a_Streets | 170 | scripts\tp1\hold_pause.txt | scripts\tp1\p2_walk.txt | S2_COOP=1;S2_TEST_GOD=2;S2_TEST_SCRIPT_FROM_LEVEL=1 |
+ladder | 05_Prison_Admissions\05_Prison_Admissions | 170 | scripts\tp1\hold_ladder.txt | scripts\tp1\p2_walk.txt | S2_COOP=1;S2_TEST_GOD=2;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_SPOT=900,671882A1,0,1 |
+truck | 04_Streets_East\04a_Truck_Chase | 170 | scripts\tp1\hold.txt | scripts\tp1\p2_walk.txt | S2_COOP=1;S2_TEST_GOD=2;S2_TEST_SCRIPT_FROM_LEVEL=1 |
+down | 03_Streets_South\03a_Streets | 170 | scripts\tp1\hold_long.txt | scripts\tp1\p2_walk.txt | S2_COOP=1;S2_TEST_GOD=1;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_COOP_HURT2=735,1 |

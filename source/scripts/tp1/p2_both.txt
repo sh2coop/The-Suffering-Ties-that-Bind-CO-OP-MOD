@@ -1,0 +1,3 @@
+# both hold at once
+22 LS 5
+30 A+B+X+Y 5.6

@@ -758,6 +758,8 @@ uint64_t g_trace_left_at = 0;
 uint32_t ClassOf(uint32_t object);
 constexpr uint32_t kFlashlightClass = 0xCF3A3FA5;
 void StopSecond(X86Context& ctx, const char* why, bool stopped_before);  // (below: "off the thing he is using")
+bool FirstMayGo();                    // (below, after it: Player 1's teleport to Player 2)
+void BesideSecond(X86Context& ctx);
 void EndSecond(X86Context& ctx, const char* why) {
     EndDoubles(ctx, why);
     // (first of all, what he is using lets him go the game's own way: a ladder he was taken from in the middle of a
@@ -1179,7 +1181,7 @@ void Ears() {
 struct TrailPoint {
     float at[3];
 };
-std::vector<TrailPoint> g_trail;
+std::vector<TrailPoint> g_trail, g_trail2;  // Player 1's, and Player 2's (for Player 1's teleport to him)
 // A place Player 1 jumped or fell through is no place to stand on: his trail has only the places where he stood on
 // the ground (not his states 8 Jump and 9 Fall, Player +0xBC). Until 2026-12-06 it had every place he was at. In run
 // s1_streets_nf Player 2 was put beside him while he jumped off the landing 03c begins on, over its railing: 0.6 m
@@ -1191,23 +1193,28 @@ bool TrailAsBefore() {
     static const bool v = std::getenv("S2_TEST_TRAIL_AS_BEFORE") != nullptr;
     return v;
 }
-bool FirstInAir() { return g_player && mem::Spans(g_player, 0xC0) && (kernel::R32(g_player + 0xBC) & 0x300) != 0; }
-void TrailStep() {
-    if (!g_player_object || !mem::Spans(g_player_object, 0x60)) {
-        g_trail.clear();
+bool InAir(uint32_t player) { return player && mem::Spans(player, 0xC0) && (kernel::R32(player + 0xBC) & 0x300) != 0; }
+bool FirstInAir() { return InAir(g_player); }
+void TrailOf(std::vector<TrailPoint>& trail, uint32_t player, uint32_t object) {
+    if (!object || !mem::Spans(object, 0x60)) {
+        trail.clear();
         return;
     }
-    if (FirstInAir() && !TrailAsBefore()) return;
+    if (InAir(player) && !TrailAsBefore()) return;
     TrailPoint now;
-    for (int i = 0; i < 3; i++) now.at[i] = ReadF(g_player_object + kPosition + i * 4);
-    if (!g_trail.empty()) {
+    for (int i = 0; i < 3; i++) now.at[i] = ReadF(object + kPosition + i * 4);
+    if (!trail.empty()) {
         float d = 0;
-        for (int i = 0; i < 3; i++) d += (now.at[i] - g_trail.back().at[i]) * (now.at[i] - g_trail.back().at[i]);
+        for (int i = 0; i < 3; i++) d += (now.at[i] - trail.back().at[i]) * (now.at[i] - trail.back().at[i]);
         if (d < 0.5f * 0.5f) return;
-        if (d > 6.0f * 6.0f) g_trail.clear();  // (he was moved, not walking: what is behind him is another place)
+        if (d > 6.0f * 6.0f) trail.clear();  // (he was moved, not walking: what is behind him is another place)
     }
-    g_trail.push_back(now);
-    if (g_trail.size() > 60) g_trail.erase(g_trail.begin());
+    trail.push_back(now);
+    if (trail.size() > 60) trail.erase(trail.begin());
+}
+void TrailStep() {
+    TrailOf(g_trail, g_player, g_player_object);
+    if (!g_down_until) TrailOf(g_trail2, g_second, g_second_object);  // (down, he may lie under the level)
 }
 float FromFirst(uint32_t object) {  // metres between Player 1 and an object
     float d = 0;
@@ -1702,9 +1709,9 @@ void Session(X86Context& ctx, bool wanted) {
     Doubles(ctx);
 }
 
-// The teleport: Player 2 holds A, B, X and Y together for five seconds and is put beside Player 1 (never the other
-// way). The rule as decided on 2026-11-24 (a keyboard's T for five seconds did the same for a joined player while
-// online co-op existed); until 2026-11-25 it was a press of BACK, which is too easy to hit. While all four
+// The teleport: Player 2 holds A, B, X and Y together for five seconds and is put beside Player 1 (and since 2026-12-22
+// Player 1 beside Player 2 the same way: Controller1, below). The rule as decided on 2026-11-24 (a keyboard's T for
+// five seconds did the same for a joined player while online co-op existed); until 2026-11-25 it was a press of BACK, which is too easy to hit. While all four
 // are down the game does not see them (no jump, use and reload at once). His START pauses for both players: the
 // game takes START from controller 1 only, so pad.cpp passes it on there. His BACK the game does not see (the map
 // is Player 1's).
@@ -1745,6 +1752,28 @@ void Controller2(input::Pad& p) {
         p = {};
         p.connected = connected;
     }
+}
+
+// Player 1's teleport to Player 2 (the owner, 2026-12-22: "also make it possible for player 1 to teleport to player 2"):
+// the same hold on controller 1. It is asked for as long as he holds on after the five seconds, so that one which
+// cannot be done in that moment (FirstMayGo) is done as soon as it can. Only while there is a Player 2 and the game
+// is being played: alone, in the menus and in scenes his buttons are what they always were. Once all four were down
+// the game sees none of them until all four are up: let go one after the other, the last ones would be a use, a
+// reload or a change of form.
+std::atomic<bool> g_teleport1{false}, g_teleport1_done{false};
+void Controller1(input::Pad& p) {
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point since;
+    static bool held = false, hide = false;
+    int down = 0;
+    for (int i = 0; i < 4; i++) down += p.analog[i] > 100;
+    const bool all = down == 4 && g_second_object && !g_one_view && !g_cab && !g_paused_now && !g_stopped_now;
+    if (all && !held) since = Clock::now(), g_teleport1_done = false;
+    held = all;
+    g_teleport1 = all && !g_teleport1_done && Clock::now() - since >= std::chrono::seconds(5);
+    if (all) hide = true;
+    if (!down || g_paused_now) hide = false;
+    if (hide) p.analog[0] = p.analog[1] = p.analog[2] = p.analog[3] = 0;
 }
 
 // Tests: S2_COOP_ENEMY=<frame>[,<template>[,<metres>]] makes an enemy that many metres in front of Player 1 at
@@ -3301,6 +3330,11 @@ void Frame(X86Context& ctx) {
         CameraNow c = CameraOf(g_camera2_object);
         bool busy = g_second && (kernel::R32(g_second + 0xBC) & 0x648000) != 0;
         if (!busy && c.there && (c.mode != 3 || (c.flags & 1))) RemakeCamera2(ctx, "Player 2 teleported and it was not in its following mode");
+    }
+    if (g_teleport1 && !g_teleport1_done && FirstMayGo()) {
+        g_teleport1_done = true;
+        LOGI("coop: Player 1 teleports to Player 2 (A+B+X+Y held five seconds)");
+        BesideSecond(ctx);
     }
     {   // tests: S2_TEST_CAM2_STUCK=<frame>: a mode that nobody moves the camera in is put on Player 2's Camera at that
         // frame, as a stuck one would have (0x103750: this = Camera, mode)
@@ -6796,6 +6830,57 @@ void StopSecond(X86Context& ctx, const char* why, bool stopped_before) {
              mem::Spans(thing, 0x110) && (kernel::R32(thing + 8) & 0x400000) ? "still marked passed by" : "not marked", usable ? kernel::R32(usable + 0xA4) : 0, states,
              kernel::R32(g_second + 0xBC));
     OffThings(ctx, g_second_object, "Player 2", why);
+}
+// ---- Player 1's teleport to Player 2 --------------------------------------------------------------------------------
+// The other way round of BesideFirst, asked for by Controller1. Not while Player 1 is in the middle of something the
+// story may wait for or that has its own end: Controlled (11), Morph (18), Throw (20), Interact (21: a switch, a phone,
+// a mounted gun), ViewMonitor (22), ItemPickup (25), DocumentView (30), PlayAnim (32), HeadGrab (33); not while he is
+// dead or carried off by a vehicle; and not while Player 2 is down, hidden or in the air (there is no ground to put
+// him on). A ladder he is on lets him go the way it lets Player 2 go (StopSecond).
+bool FirstMayGo() {
+    if (!g_player || !g_player_object || !g_second || !g_second_object || !mem::Spans(g_player, 0x400) || !mem::Spans(g_second, 0x400)) return false;
+    if (!mem::Spans(g_player_object, 0x110) || !mem::Spans(g_second_object, 0x110)) return false;
+    if (g_one_view || g_cab || g_carried || g_paused_now || g_stopped_now || Down() || InAir(g_second)) return false;
+    constexpr uint32_t kBusy = 1u << 11 | 1u << 18 | 1u << 20 | 1u << 21 | 1u << 22 | 1u << 25 | 1u << 30, kBusy2 = 1u << 0 | 1u << 1;
+    const uint32_t low = kernel::R32(g_player + 0xBC), high = kernel::R32(g_player + 0xC0) & 0x7F;
+    const bool dead = !(ReadF(g_player + 0x16) > 0.0f), busy = (low & kBusy) || (high & kBusy2);
+    if (dead || busy) {
+        static uint64_t said_at = 0;
+        if (!said_at || g_frames > said_at + 300)
+            said_at = g_frames, LOGI("coop: Player 1's teleport to Player 2 waits: he is %s", dead ? "dead" : ("in the middle of " + StateNames(low, high)).c_str());
+        return false;
+    }
+    return true;
+}
+void BesideSecond(X86Context& ctx) {
+    static uint32_t matrix = mem::AllocSystem(64);
+    std::memcpy(kernel::HostPtr(matrix), kernel::HostPtr(g_second_object + kMatrix), 64);
+    float second[3], place[3], from[3];
+    for (int i = 0; i < 3; i++) place[i] = second[i] = ReadF(g_second_object + kPosition + i * 4), from[i] = ReadF(g_player_object + kPosition + i * 4);
+    const char* how = "Player 2's own place";
+    for (size_t k = g_trail2.size(); k-- > 0;) {
+        const float* t = g_trail2[k].at;
+        const float flat = (t[0] - second[0]) * (t[0] - second[0]) + (t[2] - second[2]) * (t[2] - second[2]);
+        if (flat < 0.9f * 0.9f || flat > 4.0f * 4.0f || std::fabs(t[1] - second[1]) > 1.2f) continue;
+        std::memcpy(place, t, sizeof place);
+        how = "where Player 2 has just walked";
+        break;
+    }
+    const uint32_t ecx = ctx.ecx, states = kernel::R32(g_player + 0xBC);
+    LOGI("coop: Player 1 is put at %.1f %.1f %.1f (%s; Player 2 is at %.1f %.1f %.1f; Player 1 was at %.1f %.1f %.1f, doing %s)", place[0], place[1], place[2], how, second[0],
+         second[1], second[2], from[0], from[1], from[2], StateNames(states, kernel::R32(g_player + 0xC0) & 0x7F).c_str());
+    std::memcpy(kernel::HostPtr(matrix + 0x30), place, 12);
+    if ((states & 1u << 26) && !Named(g_player, 0x33E)) {
+        LOGW("coop: Player 1 is on a ladder that is gone: the game's stop is left out");  // (as in StopSecond)
+    } else {
+        ctx.ecx = g_player;  // (he is the first in the list of players here: the thing lets him go)
+        kernel::CallGuest(ctx, kPlayerStop, {});
+    }
+    OffThings(ctx, g_player_object, "Player 1", "he is put beside Player 2");
+    LetGoOfGround(ctx, g_player);
+    ctx.ecx = g_player;
+    kernel::CallGuest(ctx, kPlayerTeleport, {matrix});
+    ctx.ecx = ecx;
 }
 // (the hook of 0xDAD40; this = a ladder's class object)
 void LadderWithoutTheGone(X86Context& ctx) {
