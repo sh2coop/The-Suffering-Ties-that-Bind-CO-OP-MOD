@@ -69,6 +69,7 @@ menu is Player 1's, the other one is Player 2's.
   round it in its own light. Guns never run out of ammunition, for both.
 - A creature that jumps on one player holds that player alone: he shakes it off with his own controller while
   the other fights on.
+- The two players walk through each other, so nobody blocks a doorway. Creatures, people and the level still block both.
 - Stuck or left behind? Either player holds A+B+X+Y for five seconds and is beside the other one. (If Player 1 jumps
   ahead to Player 2 past a place where a scene should begin, he walks back to it to set it off.)
 - On the truck ride (chapter 10) Player 1 has the truck's gun and Player 2 rides in the cab: his half looks out

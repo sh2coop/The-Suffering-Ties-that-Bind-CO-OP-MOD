@@ -456,6 +456,14 @@ uint16_t HeldOnAnyController() {
 // the motors run until set again
 void Rumble(int port, uint16_t left, uint16_t right) {
     if (app::kGame.rumble) app::kGame.rumble(port, left, right);
+    // [local change, The Suffering: Ties That Bind] a hidden test run (XBE_TEST_HIDDEN) never shakes a real controller:
+    // it is in somebody's hands (the owner, 2026-12-22: "my controller is vibrating stop that")
+    static const bool hidden = std::getenv("XBE_TEST_HIDDEN") != nullptr;
+    if (hidden) {
+        static bool said = false;
+        if (!said && (left || right)) said = true, LOGI("input: a hidden test run: the game's rumble (port %d: %u, %u) is kept from the controllers", port, left, right);
+        return;
+    }
     std::lock_guard lock(g_lock);
     if (port >= 0 && port < 4 && g_pads[port]) SDL_RumbleGamepad(g_pads[port], left, right, 0);
 }

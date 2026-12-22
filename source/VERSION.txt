@@ -1,1 +1,1 @@
-100 2026-12-22 New: in co-op Player 1 can teleport to Player 2 as well: hold A+B+X+Y for five seconds, the same as Player 2. If Player 2 had run past a place where a scene should begin, Player 1 walks back to it to set it off (not verified with a real scene).
+101 2026-12-22 New: in co-op the two players walk through each other; creatures, people and the level still block both. Not verified: pushing a box with the other player in its way, two players on one ladder, melee and a pause-menu save while inside each other.

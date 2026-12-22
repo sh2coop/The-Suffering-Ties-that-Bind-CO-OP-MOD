@@ -3811,6 +3811,36 @@ X86_FUNC(sub_00025480) {
         if (!said) said = true, LOGI("coop: a scene: Player 2's aiming marks are put away while it lasts (his own Camera still follows him)");
     }
 }
+// ---- the two players walk through each other ----------------------------------------------------------------------------
+// (The owner, 2026-12-22: "make player 1 and player 2 ONLY, walk throughable ... i just want to not be blocked by my
+// friend".) Each player is moved by a Collider of his own; the movement question of one finds the other's, and the
+// solver then takes the whole step back (see "the stand-in bodies"). So each player's own question passes the other's
+// Collider by, the engine's own way: the "not for questions" mark, for the length of that question only. Everything
+// else (creatures, people, shots, blows, boxes, the level) finds both players as before.
+// (The question is asked in Detect, 0x24B00, for every step he takes. "Would he fit there", 0x41770, for a ledge to climb
+// or standing up, needed nothing: a ledge with the friend on top of it and a crouch inside him went the same with and
+// without the mark there.)
+// S2_COOP_SOLID_PLAYERS=1: they block each other, as before.
+namespace game_coop {
+struct PassPartner {
+    uint32_t passed_by = 0, self = 0, one = 0, two = 0;
+    explicit PassPartner(uint32_t player) : self(player), one(g_player), two(g_second) {
+        static const bool solid = std::getenv("S2_COOP_SOLID_PLAYERS") != nullptr;
+        if (solid || !one || !two || (self != one && self != two)) return;
+        const uint32_t other = ProxyOf(self == one ? two : one);
+        if (!other || (kernel::R32(other + 8) & 0x400000)) return;
+        kernel::W32(other + 8, kernel::R32(other + 8) | 0x400000);
+        passed_by = other;
+    }
+    ~PassPartner() {
+        // (off the same object: if the other player ended meanwhile, a level's exit, nothing is written)
+        if (passed_by && g_player == one && g_second == two && ProxyOf(self == one ? two : one) == passed_by)
+            kernel::W32(passed_by + 8, kernel::R32(passed_by + 8) & ~0x400000u);
+    }
+    PassPartner(const PassPartner&) = delete;
+    PassPartner& operator=(const PassPartner&) = delete;
+};
+}  // namespace game_coop
 // Detect: the Player finds what he touches and what he stands on. (Player 2 has to run it: without it he fell
 // through the floor after a jump. What he may not touch is refused where touches are delivered, see RefuseTouch.)
 X86_EXTERN_FUNC(__imp__sub_00024B00);
@@ -3826,7 +3856,10 @@ X86_FUNC(sub_00024B00) {
         kernel::Return(ctx, 0, 0);
         return;
     }
-    __imp__sub_00024B00(ctx, base);
+    {
+        game_coop::PassPartner pass(ctx.ecx);
+        __imp__sub_00024B00(ctx, base);
+    }
     game_coop::g_running = before;
 }
 
