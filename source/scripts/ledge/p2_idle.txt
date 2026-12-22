@@ -1,0 +1,2 @@
+# plugs the second controller in; S2_TEST_LEDGE presses its button
+1 LT 0.1

@@ -20,6 +20,7 @@ param(
     [string]$Shots = "",    # seconds, comma separated: screenshots of the whole desktop into runs\<Name>
     [string]$Level = "",    # a level file under English\NTSC\Levels, such as 01_Harbor\01a_Harbor_Base: the game starts there, no menus
     [string]$Vars = "",     # extra environment variables for the game: "NAME=value;NAME2=value"
+    [string]$Priority = "", # BelowNormal unless named: "Normal" when another program keeps every core busy
     [int]$Width = 1280,
     [int]$Height = 720,
     [switch]$DumpTextures,  # each texture the game uses, once, into textures/dumps beside the exe
@@ -34,6 +35,7 @@ $mine = if (Test-Path $pidFile) { [int](Get-Content $pidFile) } else { 0 }
 $hunt = Join-Path $proj "out\hunt"   # tools\huntpar.ps1: hidden test games from a copy of their own, left alone here
 foreach ($g in Get-Process Suffering2 -ErrorAction SilentlyContinue) {
     $path = try { $g.Path } catch { "" }
+    if (-not $path -and $g.Threads.Count -eq 0) { continue }   # what is left of a game's crash reporter that has ended: not a game
     if ($g.Id -eq $mine) { Stop-Process -Id $g.Id -Force }
     elseif ($path -and $path.StartsWith($hunt, [StringComparison]::OrdinalIgnoreCase)) { }
     else { "The game is running and no test started it (process $($g.Id)): no test run."; exit 3 }
@@ -81,7 +83,7 @@ $logsBefore = @(Get-ChildItem $logdir -File -Filter "suffering2*.log" -ErrorActi
 # test runs are not seen or heard: the window is off screen, never in front, silent, and the game runs at low priority
 $env:XBE_TEST_HIDDEN = "1"
 $p = Start-Process -FilePath (Join-Path $rel "Suffering2.exe") -WorkingDirectory $rel -PassThru
-try { $p.PriorityClass = "BelowNormal" } catch {}
+try { $p.PriorityClass = $(if ($Priority) { $Priority } else { "BelowNormal" }) } catch {}
 Remove-Item Env:XBE_TEST_HIDDEN -ErrorAction SilentlyContinue
 Set-Content $pidFile $p.Id
 # the game reads the cmd file ten times a second and has it open for a moment: a write that fails is tried again

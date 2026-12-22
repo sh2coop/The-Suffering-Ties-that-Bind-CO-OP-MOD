@@ -128,6 +128,7 @@ CO-OP (SPLIT SCREEN)
     out from the passenger's seat, and his right stick turns it between the driver and the side window.
   - Either player can pause. The pause menu says who did, and that player uses it.
   - The game's own difficulty: enemies are as tough as with one player. The players cannot hurt each other.
+  - In co-op Player 1 has 25% more health and takes 15% less damage. Player 2 has the game's own health.
 
 KEYBOARD
 

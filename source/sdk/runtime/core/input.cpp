@@ -417,6 +417,19 @@ Pad Poll(int port) {
         uint32_t now = uint32_t(p.buttons) | (p.analog[0] ? 0x100u : 0) | (p.analog[1] ? 0x200u : 0) | (p.analog[2] ? 0x400u : 0) | (p.analog[3] ? 0x800u : 0) | (p.connected ? 0x10000u : 0);
         if (now != before[port]) LOGI("input: test: port %d hands the game buttons %05X (was %05X)", port, now, before[port]);
         before[port] = now;
+        // (and the analog buttons, the triggers and the sticks, each time one of them changes by a real step)
+        static uint8_t analog_before[4][8] = {};
+        static int stick_before[4][4] = {};
+        auto step = [](int v) { return v / 8192; };  // (a quarter of a stick's half: no chatter)
+        int sticks[4] = {step(p.lx), step(p.ly), step(p.rx), step(p.ry)};
+        bool changed = std::memcmp(sticks, stick_before[port], sizeof sticks) != 0;
+        for (int i = 0; i < 8; i++) changed = changed || (p.analog[i] >> 5) != (analog_before[port][i] >> 5);
+        if (changed) {
+            LOGI("input: test: port %d hands the game A %u B %u X %u Y %u black %u white %u, left trigger %u right trigger %u, left stick %d %d, right stick %d %d",
+                 port, p.analog[0], p.analog[1], p.analog[2], p.analog[3], p.analog[4], p.analog[5], p.analog[6], p.analog[7], p.lx, p.ly, p.rx, p.ry);
+            std::memcpy(stick_before[port], sticks, sizeof sticks);
+            std::memcpy(analog_before[port], p.analog, 8);
+        }
     }
     return p;
 }

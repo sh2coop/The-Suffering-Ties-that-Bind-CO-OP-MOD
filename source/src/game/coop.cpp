@@ -371,11 +371,14 @@ void ListSecondBack(uint32_t place) {
 
 // Player 2's once-a-frame methods run with his own walk stick, as "the player", and with his view camera as the
 // current one (the Player sets the view's angle and asks it where things are on the screen)
+struct AsSecond;
+AsSecond* g_second_scope = nullptr;  // the outermost AsSecond that is open (AsFirst, below, takes it back for a while)
 struct AsSecond {
     bool on;
     uint32_t current = 0, matrix = 0, camera = 0, listed = 0;
     explicit AsSecond(uint32_t player) : on(g_second && player == g_second) {
         if (!on || g_stick2_in++) return;
+        g_second_scope = this;
         SwapStick();
         listed = ListSecondFirst();
         uint32_t view = kernel::R32(kViewPointer), mine = ViewCamera2();
@@ -394,12 +397,59 @@ struct AsSecond {
     }
     ~AsSecond() {
         if (!on || --g_stick2_in) return;
+        g_second_scope = nullptr;
         SwapStick();
         ListSecondBack(listed);
         if (!matrix) return;
         kernel::W32(kGameCamera, camera);
         kernel::W32(kernel::R32(kViewPointer) + kViewCurrent, current);
         kernel::W32(kViewMatrixPointer, matrix);
+    }
+};
+// The other way round: something of Player 1's that runs while Player 2 is "the player" has his own stick, Camera, view
+// and place in the list again (see "the camera left behind after first person", at the hook of 0x25C10).
+struct AsFirst {
+    bool on;
+    AsSecond* scope = nullptr;
+    int depth = 0;
+    uint32_t current = 0, matrix = 0, camera = 0, place = 0, first = 0;
+    explicit AsFirst(uint32_t player) : on(g_second_object && g_player && player == g_player) {
+        if (!on) return;
+        uint32_t list = kernel::R32(kObjectManager + kPlayerList), count = kernel::R32(kObjectManager + kPlayerCount);
+        first = list && count ? kernel::R32(list) : 0;
+        for (uint32_t i = 1; first == g_second_object && i < count && i < 8; i++)
+            if (kernel::R32(list + i * 4) == g_player_object) place = i;
+        if (place) kernel::W32(list + place * 4, first), kernel::W32(list, g_player_object);
+        scope = g_second_scope;
+        if (!scope) return;
+        g_second_scope = nullptr;
+        depth = g_stick2_in, g_stick2_in = 0;  // (so that something of Player 2's inside this is his again)
+        SwapStick();
+        if (!scope->matrix) return;
+        camera = kernel::R32(kGameCamera);
+        current = kernel::R32(kernel::R32(kViewPointer) + kViewCurrent);
+        matrix = kernel::R32(kViewMatrixPointer);
+        kernel::W32(kGameCamera, scope->camera);
+        kernel::W32(kernel::R32(kViewPointer) + kViewCurrent, scope->current);
+        kernel::W32(kViewMatrixPointer, scope->matrix);
+    }
+    ~AsFirst() {
+        if (!on) return;
+        if (scope) {
+            SwapStick();
+            g_stick2_in = depth;
+            g_second_scope = scope;
+            if (matrix) {
+                kernel::W32(kGameCamera, camera);
+                kernel::W32(kernel::R32(kViewPointer) + kViewCurrent, current);
+                kernel::W32(kViewMatrixPointer, matrix);
+            }
+        }
+        uint32_t list = kernel::R32(kObjectManager + kPlayerList), count = kernel::R32(kObjectManager + kPlayerCount);
+        if (place && list && place < count && kernel::R32(list) == g_player_object) {
+            kernel::W32(list, kernel::R32(list + place * 4));
+            kernel::W32(list + place * 4, g_player_object);
+        }
     }
 };
 // A stand-in body's own methods: it is "the player" (the first in the list) meanwhile, with its owner's walk stick,
@@ -614,9 +664,56 @@ bool IsPlayerObject(uint32_t object) {
     return player && mem::Spans(player, 0x88F) && kernel::R32(player) == kPlayerMethods && kernel::R32(player + 4) == object;
 }
 
+// ---- Player 1 is the tougher one in co-op ----
+// (The owner, 2026-12-22: "give player 1 25% more health" and "15% base damage reduction".) While a Player 2 is in,
+// Player 1's most health is a quarter more than the game's own and a blow takes 15% less off him (0x28E00, "who
+// hurts whom"). Player 2 has the game's own health and takes the game's own damage; alone nothing is changed.
+// His most (+0x1A) is saved with him (0x16AC60), so it is put back to the game's own before every save, level exit
+// and end of co-op (LowerFirst); his health keeps its share of the most both ways. The health bar of the HUD (his
+// +0x7C0) has the most at +0xB4 and how long a point is at +0xB0: their product, the bar's length, stays what it was.
+// tests: S2_COOP_FIRST_AS_BEFORE=1: neither.
+constexpr float kFirstMore = 1.25f, kFirstHurt = 0.85f;
+uint32_t g_raised = 0;  // the Player whose most is raised now (0: none)
+float g_first_most = 0;  // ... and the game's own most of his
+bool FirstAsBefore() {
+    static const bool before = std::getenv("S2_COOP_FIRST_AS_BEFORE") != nullptr;
+    return before;
+}
+void FirstMost(float most) {  // Player 1's most health is this now
+    float old = ReadF(g_player + 0x1A), health = ReadF(g_player + 0x16);
+    if (!(old > 0) || !(most > 0)) return;
+    health = std::min(most, health * most / old);
+    std::memcpy(kernel::HostPtr(g_player + 0x1A), &most, 4);
+    std::memcpy(kernel::HostPtr(g_player + 0x16), &health, 4);
+    uint32_t bar = kernel::R32(g_player + 0x7C0);
+    if (bar && mem::Spans(bar, 0xC4) && ReadF(bar + 0xB4) > 0) {
+        float point = ReadF(bar + 0xB0) * ReadF(bar + 0xB4) / most;
+        std::memcpy(kernel::HostPtr(bar + 0xB0), &point, 4);
+        std::memcpy(kernel::HostPtr(bar + 0xB4), &most, 4);
+        for (uint32_t at : {0xB8u, 0xBCu}) std::memcpy(kernel::HostPtr(bar + at), &health, 4);  // (what it shows, and what runs after it)
+    }
+}
+void RaiseFirst() {  // every frame with a Player 2 in: the game makes a new Player 1 at every load
+    if (!g_player || !g_second || FirstAsBefore() || !IsPlayerObject(g_player_object)) return;
+    float most = ReadF(g_player + 0x1A);
+    if (!(most > 0) || (g_raised == g_player && std::fabs(most - g_first_most * kFirstMore) < 0.01f)) return;
+    float health = ReadF(g_player + 0x16);
+    g_raised = g_player, g_first_most = most;
+    FirstMost(most * kFirstMore);
+    LOGI("coop: Player 1's most health is %.0f (the game's own: %.0f), his health %.1f (was %.1f)", ReadF(g_player + 0x1A), most, ReadF(g_player + 0x16), health);
+}
+void LowerFirst(const char* why) {
+    if (g_raised && g_raised == g_player && IsPlayerObject(g_player_object) && std::fabs(ReadF(g_player + 0x1A) - g_first_most * kFirstMore) < 0.01f) {
+        FirstMost(g_first_most);
+        LOGI("coop: Player 1's most health is the game's own %.0f again, his health %.1f (%s)", g_first_most, ReadF(g_player + 0x16), why);
+    }
+    g_raised = 0;
+}
+
 // Player 2 and everything made for him is forgotten (the level ended them), and Player 1 has the whole screen again
 void SecondGone(X86Context& ctx, const char* why) {
     LOGI("coop: Player 2 is out (%s)", why);
+    LowerFirst(why);
     uint32_t view = kernel::R32(kViewPointer);
     if (view && ViewCamera2() && g_camera2_object) {  // his view camera: the engine's own way out (by its object)
         uint32_t ecx = ctx.ecx;
@@ -748,6 +845,7 @@ void EndSecond(X86Context& ctx, const char* why) {
 
 // right before the game saves (the hook on 0x1B4D50)
 void BeforeSave(X86Context& ctx) {
+    LowerFirst("the game is saving");
     EndDoubles(ctx, "the game is saving");
     if (!g_second_object || !IsPlayerObject(g_second_object)) return;
     g_return.valid = true;
@@ -2957,13 +3055,16 @@ void Frame(X86Context& ctx) {
         }
     }
     {   // tests: S2_TEST_GIVE_WEAPONS=<frame>: Player 1 is given every melee and ranged weapon the game has a template
-        // for (to see what hangs on his body: holsters, the bat on his back)
+        // for (to see what hangs on his body: holsters, the bat on his back). S2_TEST_GIVE_ONLY=<template>: that one
+        // alone (3829 is the shotgun, whose hit throws a player out of first person: the camera left behind)
+        static const uint32_t only = std::getenv("S2_TEST_GIVE_ONLY") ? uint32_t(std::atoi(std::getenv("S2_TEST_GIVE_ONLY"))) : 0;
         static const uint64_t give_at = std::getenv("S2_TEST_GIVE_WEAPONS") ? uint64_t(std::atoll(std::getenv("S2_TEST_GIVE_WEAPONS"))) : 0;
         if (give_at && g_frames == give_at && g_player) {
             uint32_t table = kernel::R32(0x384BA4), count = table ? kernel::R32(table + 0x18) : 0, given = 0;  // (the templates, kTemplates)
             for (uint32_t i = 0; i < count && i < 20000; i++) {
                 uint32_t cls = ClassOfTemplate(i);
                 if (cls != 0x22E48520 && cls != 0x9710D816) continue;
+                if (only && i != only) continue;
                 uint32_t ecx = ctx.ecx, eax = ctx.eax;
                 ctx.ecx = g_player;
                 kernel::CallGuest(ctx, 0x153A0, {i, 1});
@@ -3080,6 +3181,7 @@ void Frame(X86Context& ctx) {
     TestHold(ctx);
     TestClasses(ctx);
     HitsSecond();
+    RaiseFirst();
     OrderViews();
     // tests: S2_COOP_HURT2=<frame>,<health> sets Player 2's health at that frame (0: what his death does)
     static const char* hurt2 = std::getenv("S2_COOP_HURT2");
@@ -3095,6 +3197,28 @@ void Frame(X86Context& ctx) {
         float health = ReadF(g_player + 0x16) * 0.5f;
         LOGI("coop: test: Player 1's health %.1f of %.1f halved", ReadF(g_player + 0x16), ReadF(g_player + 0x1A));
         std::memcpy(kernel::HostPtr(g_player + 0x16), &health, 4);
+    }
+    // tests: S2_COOP_BLOW=<amount>,<frame>[,<frame>...]: both players are hurt that much at each of those frames through
+    // the Player's own "you are hurt" method, by nobody named; the log has their health before and after
+    {
+        static const std::vector<double> blow = [] {
+            std::vector<double> list;
+            for (const char* e = std::getenv("S2_COOP_BLOW"); e && *e; e = std::strchr(e, ',') ? std::strchr(e, ',') + 1 : nullptr) list.push_back(std::atof(e));
+            return list;
+        }();
+        for (size_t i = 1; i < blow.size(); i++) {
+            if (g_frames != uint64_t(blow[i])) continue;
+            for (uint32_t who : {g_player, g_second}) {
+                if (!who) continue;
+                float amount = float(blow[0]), was = ReadF(who + 0x16);
+                uint32_t bits, ecx = ctx.ecx;
+                std::memcpy(&bits, &amount, 4);
+                ctx.ecx = who;
+                kernel::CallGuest(ctx, 0x28E00, {bits, 0u});
+                ctx.ecx = ecx;
+                LOGI("coop: test: a blow of %.1f to Player %d: health %.2f to %.2f of %.1f", amount, who == g_second ? 2 : 1, was, ReadF(who + 0x16), ReadF(who + 0x1A));
+            }
+        }
     }
     // tests: S2_COOP_KILL=<frame>[|<frame>...] kills Player 1 at each of those frames through the Player's own "you are
     // hurt" method (0x28E00: this = his class object, the amount, by whom), as a creature's blow would: his death,
@@ -3213,17 +3337,17 @@ void Frame(X86Context& ctx) {
         if (!over_all) gpu::g_split_divider = 2;
         // ... and Player 2's health bar, drawn by the runtime where his half's HUD would have it (the game's HUD
         // keeps one set of values, Player 1's). A Player's health is the float at +0x16, of the most at +0x1A.
-        // Player 2's most is Player 1's: the game's own difficulty (until 2026-11-27 it was Player 1's divided by
+        // Player 2's most is Player 1's before RaiseFirst: the game's own difficulty (until 2026-11-27 it was Player 1's divided by
         // 1.3; the owner then: "lets bring that back down to 0 and just have the game be regular difficulty"). Kept
         // so every frame: the game sets a Player's most itself at times, and Player 1's grows with the story.
         if (g_second && g_player) {
-            float most1 = ReadF(g_player + 0x1A), most2 = ReadF(g_second + 0x1A), want = most1;
+            float most1 = ReadF(g_player + 0x1A), most2 = ReadF(g_second + 0x1A), want = g_raised == g_player ? g_first_most : most1;
             if (most1 > 0 && std::fabs(most2 - want) > 0.5f) {
                 float health = ReadF(g_second + 0x16);
                 if (most2 > 0 && !g_down_until) health = std::min(want, health * want / most2);  // the same share of it
                 std::memcpy(kernel::HostPtr(g_second + 0x1A), &want, 4);
                 if (!g_down_until) std::memcpy(kernel::HostPtr(g_second + 0x16), &health, 4);
-                LOGI("coop: Player 2's most health is %.0f (Player 1's)", want);
+                LOGI("coop: Player 2's most health is %.0f (the game's own)", want);
             }
         }
         float most = g_second ? ReadF(g_second + 0x1A) : 0;
@@ -5744,6 +5868,14 @@ X86_FUNC(sub_00028E00) {
         if (partner || game_coop::DoublesThing(by)) {  // (nor does a stand-in body hurt anybody: its blows are for show)
             float none = 0;
             std::memcpy(kernel::HostPtr(ctx.esp + 4), &none, 4);
+        } else if (game_coop::g_raised && ctx.ecx == game_coop::g_raised && ctx.ecx == game_coop::g_player) {
+            // Player 1 takes 15% less (see RaiseFirst). A blow of all the health the game gives him or more is one
+            // that is meant to kill: it still does.
+            float amount = game_coop::ReadF(ctx.esp + 4), less = amount * game_coop::kFirstHurt;
+            if (amount >= game_coop::g_first_most) less = std::max(amount, game_coop::ReadF(ctx.ecx + 0x1A));
+            if (amount > 0) std::memcpy(kernel::HostPtr(ctx.esp + 4), &less, 4);
+            static int said = 0;
+            if (amount > 0 && said++ < 40) LOGI("coop: a blow of %.2f takes %.2f off Player 1 (%.1f of %.1f)", amount, less, game_coop::ReadF(ctx.ecx + 0x16), game_coop::ReadF(ctx.ecx + 0x1A));
         }
     }
     __imp__sub_00028E00(ctx, base);
@@ -6192,13 +6324,82 @@ X86_FUNC(sub_0001ABC0) {
         __imp__sub_##addr(ctx, base);                    \
     }
 COOP_USABLE(000E3440)  // a box's once-a-frame method: it goes by the hands of the player's skeleton
-COOP_USABLE(000D93D0)  // a ledge: the scale of the climb, written into the player's skeleton
 COOP_USABLE(000D92A0)  // a ledge: the use ends, the scale goes back to 1
-COOP_USABLE(000D7EE0)  // any of them: the use begins (the player is written down as the user) or ends
 COOP_USABLE(000D8AD0)  // a ledge: is the player at a height to take it
 COOP_USABLE(000D8B70)  // a ledge: the place along its edge nearest the player
 COOP_USABLE(000D9300)  // a ledge: which way of climbing fits the player
 COOP_USABLE(000D77B0)  // any of them: hands itself to the player
+// Two players on one thing. A usable thing keeps the way it is being used in one place (+0x8A, -1: nobody uses it; and
+// bit 4 of +0x46): 0xD7EE0 writes it when a use begins and clears it when a use ends. With one player that is enough.
+// The owner's crash of 2026-12-21 (version 98, chapter 11): near the end of Player 2's climb the ledge can be touched
+// again (0xD9580), Player 1 took it 53 ms before Player 2's use ended, that end cleared the way, and 150 ms later
+// Player 1's climb asked the ledge for the scale of its way (0xD93D0), which takes way -1 for a null pointer. So: the
+// use that ends leaves the way and the mark alone while the other player is still using the same thing.
+// (S2_USE_END_AS_BEFORE=1: as version 98, for a test's "before")
+namespace game_coop {
+bool UseEndAsBefore() {
+    static const bool v = std::getenv("S2_USE_END_AS_BEFORE") != nullptr;
+    return v;
+}
+// is somebody other than the player whose object is `ender` using `object` (Interact, or on a ladder)
+bool OtherUses(uint32_t object, uint32_t ender) {
+    if (!object || !g_player || !g_second || !g_second_object || !g_player_object) return false;
+    const uint32_t other = ender == g_second_object ? g_player : ender == g_player_object ? g_second : 0;
+    if (!other || !mem::Spans(other, 0x540) || !(kernel::R32(other + 0xBC) & 0x04200000)) return false;
+    return Named(other, 0x33E) == object;
+}
+}  // namespace game_coop
+// S2_TEST_LEDGE=<1 or 2>,<frames>[,<from frame>[,1]]: that player presses A until he is using something (both have been put
+// at one ledge by S2_TEST_PUT), and the other one presses A from that many frames after it began until he uses it too.
+// (a fourth number of 1: X, the use button, for a ladder.) Counted in the game's frames: the moment that crashed version 98 is nine frames long.
+namespace game_coop {
+void TestLedgePad(int port, input::Pad& p) {
+    static const char* v = std::getenv("S2_TEST_LEDGE");
+    if (!v || port > 1) return;
+    static int first = 0, after = 0, from = 1560, use = 0;
+    static const bool read = std::sscanf(v, "%d,%d,%d,%d", &first, &after, &from, &use) >= 2;
+    static uint64_t began = 0;
+    static bool done = false;
+    if (!read || done || !g_player || !g_second || g_frames < uint64_t(from)) return;
+    const uint32_t one = first == 2 ? g_second : g_player, two = first == 2 ? g_player : g_second;
+    if (!began && (kernel::R32(one + 0xBC) & 0x04200000)) began = g_frames;
+    if (began && (kernel::R32(two + 0xBC) & 0x200000)) {
+        done = true;
+        LOGR("test: the other player took it %llu frames after Player %d", (unsigned long long)(g_frames - began), first);
+        return;
+    }
+    const bool mine = (port == 1) == ((began ? 3 - first : first) == 2);
+    if (mine && (!began || g_frames >= began + after) && g_frames % 4 < 2) p.analog[use ? 2 : 0] = 255;
+}
+}  // namespace game_coop
+X86_EXTERN_FUNC(__imp__sub_000D7EE0);
+X86_FUNC(sub_000D7EE0) {  // any of them: the use begins (the player is written down as the user) or ends (0)
+    using namespace game_coop;
+    const uint32_t self = ctx.ecx, begins = kernel::R32(ctx.esp + 4);
+    ListAsSecond as(ForSecond(self));
+    const uint32_t list = kernel::R32(kObjectManager + kPlayerList), ender = list ? kernel::R32(list) : 0;
+    const bool keep = !begins && self && mem::Spans(self, 0x90) && !UseEndAsBefore() && OtherUses(kernel::R32(self + 4), ender);
+    const uint32_t way = keep ? kernel::R32(self + 0x8A) : 0, mark = keep ? kernel::R32(self + 0x46) & 4 : 0;
+    __imp__sub_000D7EE0(ctx, base);
+    if (keep) {
+        kernel::W32(self + 0x8A, way);
+        kernel::W32(self + 0x46, kernel::R32(self + 0x46) | mark);
+        LOGI("use: Player %d is done with a thing Player %d is still using: its way of being used (%08X) stays", ender == g_second_object ? 2 : 1,
+             ender == g_second_object ? 1 : 2, way);
+    }
+}
+X86_EXTERN_FUNC(__imp__sub_000D93D0);
+X86_FUNC(sub_000D93D0) {  // a ledge: the scale of the climb, written into the player's skeleton
+    using namespace game_coop;
+    // (a ledge without a way has no scale to give: the original reads address 4 then; its usual answer is 1)
+    if (ctx.ecx && mem::Spans(ctx.ecx, 0x90) && int32_t(kernel::R32(ctx.ecx + 0x8A)) < 0 && !UseEndAsBefore()) {
+        LOGR("use: a ledge is asked for the scale of its climb and has no way of being used: passed over");
+        kernel::Return(ctx, 1, 0);
+        return;
+    }
+    ListAsSecond as(ForSecond(ctx.ecx));
+    __imp__sub_000D93D0(ctx, base);
+}
 // Tests (S2_USE_TRACE): why a ladder's way of using it says no to the one who asks. 0xD7900 goes by the numbers of
 // the way of using it (a template: how far he may be, how much higher or lower, which way the thing looks, how far he
 // may look away from that, the part of the circle round it he may stand in, and whether the line from him to it has
@@ -8261,6 +8462,38 @@ uint32_t WeaponShooter(uint32_t part) {
 // handed out, not his own: the creature is a set of meshes in his own (skins.cpp). That is put right now, and the
 // button's change (0x1C21E: state 18, Morph, through 0x25CD0) is refused only while he does not wear his own body.
 namespace game_skins { bool CreatureReady(int who, uint32_t model); }
+// ---- the camera left behind after first person (the owner, 2026-12-22: "if i go into first person mode, and then i go
+// out, my camera gets stuck / fixed"). Going into first person puts a mode 0 ("somebody moves me") on the game's
+// Camera and keeps its number in the Player (0x27760, +0x2EE); leaving takes that number off the game's Camera again
+// (0x267D0 -> 0x2F760 -> 0x1037B0). "The game's Camera" is Player 1's or Player 2's by whose code is running
+// (AsSecond), and a player can be thrown out of first person by the OTHER one's code: a shot of Player 2's that hits
+// Player 1 begins his Hit Reacting inside Player 2's shot, so his number was taken off Player 2's Camera, and his own
+// kept its mode 0 and stood where it was, from then on after every first person. The same for Player 2 with a shot, a
+// blast or a creature's blow that is not run as his. In the owner's session 62 (2026-12-17) 57 of 84 ways out of first
+// person ended like that, in session 64 (2026-12-21) 35 of 90 (tools\fpstuck.py reads it from a log).
+// So every begin and end of a player's state (0x25CD0, 0x25C10), and the taking off itself (0x2F760, this = Player),
+// runs as that player's, whoever's code asked for it. S2_COOP_OLD_STATES=1 is the way it was (tests).
+namespace game_coop {
+struct AsOwner {
+    AsFirst first;
+    AsSecond second;
+    static uint32_t Of(uint32_t player) {
+        static const bool old = std::getenv("S2_COOP_OLD_STATES") != nullptr;
+        return old ? 0 : player;
+    }
+    explicit AsOwner(uint32_t player) : first(Of(player)), second(Of(player)) {}
+};
+}  // namespace game_coop
+X86_EXTERN_FUNC(__imp__sub_00025C10);
+X86_FUNC(sub_00025C10) {
+    game_coop::AsOwner as(ctx.ecx);
+    __imp__sub_00025C10(ctx, base);
+}
+X86_EXTERN_FUNC(__imp__sub_0002F760);
+X86_FUNC(sub_0002F760) {
+    game_coop::AsOwner as(ctx.ecx);
+    __imp__sub_0002F760(ctx, base);
+}
 X86_EXTERN_FUNC(__imp__sub_00025CD0);
 X86_FUNC(sub_00025CD0) {
     static const bool allow = std::getenv("S2_P2_CREATURE") != nullptr;
@@ -8272,6 +8505,7 @@ X86_FUNC(sub_00025CD0) {
         kernel::Return(ctx, 0, 1);
         return;
     }
+    game_coop::AsOwner as(ctx.ecx);
     __imp__sub_00025CD0(ctx, base);
 }
 

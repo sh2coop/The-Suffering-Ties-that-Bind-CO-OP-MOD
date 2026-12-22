@@ -1,0 +1,10 @@
+# two players on one ledge, chapter 11 (the crash of 2026-12-21): the second takes it so many frames after the first;
+# old: as version 98, new: with the fix
+old_f2_118 | 05_Prison_Admissions\05_Prison_Admissions | 95 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_TEST_GOD=1;S2_TEST_PUT=1500,2,116.05,59.0,229.38,180~1500,1,116.45,59.0,229.39,180;S2_TEST_LEDGE=2,118;S2_USE_END_AS_BEFORE=1 | 
+new_f2_118 | 05_Prison_Admissions\05_Prison_Admissions | 95 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_TEST_GOD=1;S2_TEST_PUT=1500,2,116.05,59.0,229.38,180~1500,1,116.45,59.0,229.39,180;S2_TEST_LEDGE=2,118 | 
+old_f2_122 | 05_Prison_Admissions\05_Prison_Admissions | 95 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_TEST_GOD=1;S2_TEST_PUT=1500,2,116.05,59.0,229.38,180~1500,1,116.45,59.0,229.39,180;S2_TEST_LEDGE=2,122;S2_USE_END_AS_BEFORE=1 | 
+new_f2_122 | 05_Prison_Admissions\05_Prison_Admissions | 95 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_TEST_GOD=1;S2_TEST_PUT=1500,2,116.05,59.0,229.38,180~1500,1,116.45,59.0,229.39,180;S2_TEST_LEDGE=2,122 | 
+old_f1_118 | 05_Prison_Admissions\05_Prison_Admissions | 95 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_TEST_GOD=1;S2_TEST_PUT=1500,2,116.05,59.0,229.38,180~1500,1,116.45,59.0,229.39,180;S2_TEST_LEDGE=1,118;S2_USE_END_AS_BEFORE=1 | 
+new_f1_118 | 05_Prison_Admissions\05_Prison_Admissions | 95 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_TEST_GOD=1;S2_TEST_PUT=1500,2,116.05,59.0,229.38,180~1500,1,116.45,59.0,229.39,180;S2_TEST_LEDGE=1,118 | 
+old_f1_122 | 05_Prison_Admissions\05_Prison_Admissions | 95 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_TEST_GOD=1;S2_TEST_PUT=1500,2,116.05,59.0,229.38,180~1500,1,116.45,59.0,229.39,180;S2_TEST_LEDGE=1,122;S2_USE_END_AS_BEFORE=1 | 
+new_f1_122 | 05_Prison_Admissions\05_Prison_Admissions | 95 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_TEST_GOD=1;S2_TEST_PUT=1500,2,116.05,59.0,229.38,180~1500,1,116.45,59.0,229.39,180;S2_TEST_LEDGE=1,122 | 

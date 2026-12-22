@@ -1,0 +1,9 @@
+# Player 1's 25% more health and 15% less hurt in co-op (coop.cpp RaiseFirst, 0x28E00); "before" is the way it was
+before | 03_Streets_South\03a_Streets | 170 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_COOP_FIRST_AS_BEFORE=1;S2_COOP_BLOW=20,1500,1620;S2_CAPTURE_AT=150 |
+after | 03_Streets_South\03a_Streets | 170 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_COOP_BLOW=20,1500,1620;S2_CAPTURE_AT=150 |
+solo | 03_Streets_South\03a_Streets | 170 |  |  | S2_COOP_BLOW=20,1500,1620;S2_CAPTURE_AT=150 |
+save | 03_Streets_South\03a_Streets | 170 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_COOP_BLOW=20,1500,2100;S2_TEST_SAVEOUT=1700 |
+realsave | 03_Streets_South\03a_Streets | 170 | scripts\hp\save_late.txt | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_COOP_BLOW=20,900 |
+kill | 03_Streets_South\03a_Streets | 170 |  | scripts\ledge\p2_idle.txt | S2_COOP=1;S2_COOP_BLOW=200,1500,1620 |
+# (after realsave, in the same save tree) that save loaded in single player: the game's own 200, his share of it
+loadback |  | 150 | scripts\load_newest.txt |  | S2_COOP_BLOW=20,3000,4200,5400,6600 |

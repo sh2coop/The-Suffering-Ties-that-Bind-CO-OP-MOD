@@ -1,0 +1,7 @@
+# The one who shoots: takes the shotgun (Y twice: the pipe is between), first person, fires at his partner
+66 Y 0.1
+69 Y 0.1
+72 UP 0.2
+77 RT 0.2
+79 RT 0.2
+81 RT 0.2

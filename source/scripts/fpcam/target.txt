@@ -1,0 +1,11 @@
+# The one who is shot: first person at 74 s; after the shots he walks off, goes in and out by the button twice and walks again
+70 RSR 0.05
+73 LS 0.1
+74 UP 0.2
+86 LS 1.5
+88 UP 0.2
+90 UP 0.2
+91 LSD 1.5
+94 UP 0.2
+96 UP 0.2
+97 LS 1.5

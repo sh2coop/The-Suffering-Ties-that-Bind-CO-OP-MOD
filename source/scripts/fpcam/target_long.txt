@@ -1,0 +1,7 @@
+# The one a creature hits: into first person again and again, then a walk
+70 RSR 0.05
+73 LS 0.1
+74 UP 0.2
+105 UP 0.2
+108 LS 1.5
+112 LSD 1.5

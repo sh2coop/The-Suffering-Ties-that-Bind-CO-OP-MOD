@@ -1,0 +1,7 @@
+# in a level: pause, Save Game (a new save), OK, then back into the game (long presses: a busy PC draws few frames)
+80 START 0.4
+84 DOWN 0.3
+87 A 0.4
+92 A 0.4
+98 A 0.4
+103 B 0.4

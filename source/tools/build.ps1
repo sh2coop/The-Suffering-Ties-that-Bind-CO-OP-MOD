@@ -7,6 +7,7 @@ $mine = if (Test-Path $pidFile) { [int](Get-Content $pidFile) } else { 0 }
 $hunt = Join-Path $proj "out\hunt"   # tools\huntpar.ps1: test games from a copy of their own, which a build does not touch
 foreach ($g in Get-Process Suffering2 -ErrorAction SilentlyContinue) {
     $path = try { $g.Path } catch { "" }
+    if (-not $path -and $g.Threads.Count -eq 0) { continue }   # what is left of a game's crash reporter that has ended: not a game
     if ($g.Id -eq $mine) { Stop-Process -Id $g.Id -Force }
     elseif ($path -and $path.StartsWith($hunt, [StringComparison]::OrdinalIgnoreCase)) { }
     else { "The game is running and no test started it (process $($g.Id)): not building."; "build exit 3"; exit 3 }

@@ -74,6 +74,7 @@ menu is Player 1's, the other one is Player 2's.
   from the passenger's seat, and his right stick turns it between the driver and the side window.
 - Either player can pause; the pause menu says who did, and that player uses it.
 - The game's own difficulty: enemies are as tough as with one player, and the players cannot hurt each other.
+- In co-op Player 1 has 25% more health and takes 15% less damage. Player 2 has the game's own health.
 
 There is no online play: it was tried and taken out again, split screen is the co-op of this port.
 
