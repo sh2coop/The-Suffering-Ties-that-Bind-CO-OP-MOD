@@ -1,0 +1,9 @@
+# Split screen: the pause menus with two players, the twins of the online games of 2026-12-23 (tools\matrix.ps1):
+# Player 2's START inside Player 1's pause menu, Player 1 taking Player 2's pause menu over, Player 2's own tour
+# of his pause menu, and Player 2's controller unplugged with his pause menu or his settings page up.
+p2start | 03_Streets_South\03a_Streets | 95 | scripts\online\p2start_host.txt | scripts\online\p2start_friend.txt | S2_COOP=1;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_SCRIPT_WAITS=1;S2_MENU_TRACE=1 |
+takeover | 03_Streets_South\03a_Streets | 110 | scripts\online\takeover_host.txt | scripts\online\takeover_friend.txt | S2_COOP=1;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_SCRIPT_WAITS=1;S2_MENU_TRACE=1 |
+tour | 03_Streets_South\03a_Streets | 90 | scripts\online\split_tour_p1.txt | scripts\online\p2_tour_pause_split.txt | S2_COOP=1;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_SCRIPT_WAITS=1;S2_MENU_TRACE=1 |
+unplug | 03_Streets_South\03a_Streets | 90 | scripts\online\host_after_friend_pause.txt | scripts\online\p2_pause_unplug.txt | S2_COOP=1;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_SCRIPT_WAITS=1;S2_MENU_TRACE=1 |
+unplugpage | 03_Streets_South\03a_Streets | 90 | scripts\online\host_after_friend_pause.txt | scripts\online\p2_page_unplug.txt | S2_COOP=1;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_SCRIPT_WAITS=1;S2_MENU_TRACE=1 |
+unplug5 | 03_Streets_South\03a_Streets | 90 | scripts\online\host_after_friend_pause.txt | scripts\online\p2_pause_unplug5.txt | S2_COOP=1;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_SCRIPT_WAITS=1;S2_MENU_TRACE=1 |

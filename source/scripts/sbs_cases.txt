@@ -1,0 +1,5 @@
+# Split screen as it is drawn, for a before and after of a change to the drawing code (tools\matrix.ps1, -More "coop = 1").
+# name | level | seconds | script for controller 1 | script for controller 2 | variables | save
+idle | 03_Streets_South\03a_Streets | 62 | | | S2_TEST_MARK=600,1200,1800 |
+walk | 03_Streets_South\03a_Streets | 72 | scripts\stack_p1.txt | scripts\stack_p2.txt | S2_TEST_MARK=1100,1500,2050,2500 |
+hurt | 03_Streets_South\03a_Streets | 62 | | | S2_COOP_HURT=900;S2_COOP_HURT2=900,60;S2_COOP_BLOW=5,1500,1800;S2_TEST_MARK=1000,1503,1803,2000 |

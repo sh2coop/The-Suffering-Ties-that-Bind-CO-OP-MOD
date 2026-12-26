@@ -1,0 +1,9 @@
+# The joined player of an online test game presses START while Player 1 is in his own pause menu: see
+# p2start_host.txt (times from the moment the host's level is on his screen: S2_TEST_SCRIPT_FROM_LEVEL=1, about
+# a second before the host's own clock).
+8 LS 1.5
+29.5 START 0.2
+41 START 0.2
+55 START 0.2
+66 LS 1.5
+70 !MARK:f_end

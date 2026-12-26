@@ -1,0 +1,23 @@
+# Player 1 of an online test game quits to the main menu with the friend in (pause, down six to Quit Game, A, the
+# question: up to "Quit Without Saving", A), waits there, and goes on from the main menu. Times from the moment
+# the first level is in play; S2_MENU_TRACE=1 shows what each press met.
+20 START 0.2
+21.5 DOWN
+22.3 DOWN
+23.1 DOWN
+23.9 DOWN
+24.7 DOWN
+25.5 DOWN
+27 A 0.2
+28.5 !MARK:quit_asked
+29.5 UP
+31 A 0.2
+40 !MARK:main_menu
+48 A 0.2
+50 !MARK:first_entry
+52 A 0.2
+54 !MARK:second_press
+56 A 0.2
+58 !MARK:third_press
+75 !MARK:later
+90 !MARK:end

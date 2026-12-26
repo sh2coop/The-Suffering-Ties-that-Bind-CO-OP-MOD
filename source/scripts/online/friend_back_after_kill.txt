@@ -1,0 +1,6 @@
+# The joined player of an online test game (times from the moment the host's level is on his screen): the
+# host's game is stopped without a word (-HostKill) and he leaves with BACK after a while instead of waiting.
+8 LS 1.5
+40 !MARK:f_noconn
+45 BACK 2.6
+50 !MARK:f_left

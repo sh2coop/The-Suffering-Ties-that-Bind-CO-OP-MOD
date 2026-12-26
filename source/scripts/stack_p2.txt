@@ -1,0 +1,7 @@
+# Player 2 for the stacked-views tests: walks, turns, fires
+37 LS 1.5
+40 RSL 2
+44 LSR 1.5
+47 RT 1
+62 LSD 1.5
+65 RSR 1.5

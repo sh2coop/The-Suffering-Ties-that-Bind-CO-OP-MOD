@@ -9,9 +9,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
 #include <fstream>
 #include <mutex>
 #include <sstream>
+#include <thread>
 
 #include <toml++/toml.hpp>
 
@@ -89,9 +93,122 @@ toml::table Table() {
 
 }  // namespace
 
+// [local change, The Suffering: Ties That Bind] The file is written by a thread of its own. Save used to open, write
+// and close it in the thread that changed the setting, and that is the game's own: a row of the menu, a joined
+// player's change that his PC keeps. When the disk took its time (3.9 s in a test game of 2026-12-23, at one press
+// on the menu's Co-op row) the game stood still for as long, and the player's next press was lost. Now Save makes
+// the file's text from the settings as they are at that moment and hands it over; of two texts that wait the newer
+// one is written. FlushSettings, before the process ends, waits until the file is on the disk.
+namespace {
+
+std::mutex g_save_mutex;
+std::condition_variable g_save_wake, g_save_done;
+std::string g_save_text;      // the file's text that waits to be written
+bool g_save_waits = false;    // ... there is one
+bool g_save_writing = false;  // the writer has taken one and is writing it
+bool g_saver_runs = false;
+
+// The text goes into a file beside the settings file, which then takes the settings file's place in one step. A game
+// that is closed, stopped or cut off by a crash in the middle of a slow write so keeps its old settings whole.
+// Written straight into the file, as it was, such a game left it empty or half written, and the next start read
+// that as "nothing set": every setting back to its first value. (On the PC this was found on, with disks almost
+// full, one write of these few hundred bytes took 9 and 12 seconds.)
+// Tests: XBE_TEST_SETTINGS_STALL=<ms> makes every write of the file take so long, standing still half way through
+// it (a disk that stands still). XBE_TEST_SETTINGS_DIRECT=1 writes as before the writer thread existed, in the
+// thread that changed the setting; XBE_TEST_SETTINGS_INPLACE=1 writes straight into the file, as before. With the
+// stall they are the faults, without them their twins.
+void WriteNow(const std::string& text) {
+    static const char* stall = std::getenv("XBE_TEST_SETTINGS_STALL");
+    static const bool in_place = std::getenv("XBE_TEST_SETTINGS_INPLACE") != nullptr;
+    auto from = std::chrono::steady_clock::now();
+    auto put = [&](const std::filesystem::path& to) {
+        std::ofstream f(to);
+        if (stall) {
+            f << text.substr(0, text.size() / 2);
+            f.flush();
+            std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(stall)));
+            f << text.substr(text.size() / 2);
+        } else {
+            f << text;
+        }
+        f.flush();
+        return f.good();
+    };
+    std::filesystem::path file = File(), fresh = file;
+    fresh += ".new";
+    bool done = false;
+    if (!in_place) {
+        std::error_code ec;
+        if (put(fresh)) {
+            std::filesystem::rename(fresh, file, ec);  // (takes the place of the file that is there)
+            done = !ec;
+            if (ec) LOGW("settings: the new settings file cannot take the old one's place (%s): written straight into it", ec.message().c_str());
+        }
+        if (!done) std::filesystem::remove(fresh, ec);
+    }
+    if (!done) put(file);
+    double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+    if (ms >= 100) LOGW("settings: writing the settings file took %.0f ms (the disk)", ms);
+}
+
+void Saver() {
+    for (;;) {
+        std::string text;
+        {
+            std::unique_lock<std::mutex> lock(g_save_mutex);
+            g_save_wake.wait(lock, [] { return g_save_waits; });
+            text.swap(g_save_text);
+            g_save_waits = false;
+            g_save_writing = true;
+        }
+        WriteNow(text);
+        {
+            std::lock_guard<std::mutex> lock(g_save_mutex);
+            g_save_writing = false;
+        }
+        g_save_done.notify_all();
+    }
+}
+
+}  // namespace
+
 void Save() {
-    std::ofstream f(File());
-    f << Table() << "\n";
+    std::ostringstream text;
+    text << Table() << "\n";
+    static const bool direct = std::getenv("XBE_TEST_SETTINGS_DIRECT") != nullptr;
+    if (direct) {  // (a test's twin: as it was)
+        WriteNow(text.str());
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_save_mutex);
+        g_save_text = text.str();
+        g_save_waits = true;
+        if (!g_saver_runs) {
+            g_saver_runs = true;
+            std::thread(Saver).detach();
+        }
+    }
+    g_save_wake.notify_one();
+}
+
+// The settings file is on the disk as last saved when this comes back (before the process ends). It waits five
+// seconds at most: a disk that stands still does not keep the game from closing. A text the writer has not taken
+// by then (the process is going down and the writer does not run any more) is written from here.
+void FlushSettings() {
+    std::string text;
+    {
+        std::unique_lock<std::mutex> lock(g_save_mutex);
+        if (!g_saver_runs) return;
+        if (g_save_done.wait_for(lock, std::chrono::seconds(5), [] { return !g_save_waits && !g_save_writing; })) return;
+        if (!g_save_waits || g_save_writing) {
+            LOGW("settings: the settings file was still being written when the game closed");
+            return;
+        }
+        text.swap(g_save_text);
+        g_save_waits = false;
+    }
+    WriteNow(text);
 }
 
 void LogSettings() {

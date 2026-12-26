@@ -117,16 +117,15 @@ inline HudSplit g_hud_split;
 // picture. When the frame is shown in another shape the title sets this (game thread): draws of ready-made screen
 // positions that belong to that layer are squeezed about the middle of the picture, by sx across (a wider
 // picture) or sy down (a narrower one), so the layer keeps its shape. Which draws those are: xdk/d3d8.cpp.
-// Two views side by side: while the title draws the layer for one of them it sets half (1 the left view, 2 the
-// right). The layer, laid out for the whole 640 x 480 frame, then goes into that half: half as wide, and squeezed
-// by half_sx across about the half's middle or by half_sy down so it keeps its shape. A piece squeezed down
-// stays with the edge it belongs to: the top third of the layout with the top, the bottom third with the
-// bottom, the rest about the middle.
+// Two views in one frame (g_views, below): while the title draws the layer for one of them it sets half (1 the
+// first view, 2 the second). The layer, laid out for the whole 640 x 480 frame, then goes into that view's
+// rectangle, squeezed by the view's sx across about its middle or by its sy down so it keeps its shape. A piece
+// squeezed down stays with the edge it belongs to: the top third of the layout with the top, the bottom third
+// with the bottom, the rest about the middle.
 struct Flat2D {
     bool on = false;
     float sx = 1, sy = 1;
-    int half = 0;
-    float half_sx = 1, half_sy = 1;
+    int half = 0;  // (where each half is in the frame, and how the layout is squeezed in it: g_views)
     // The title is drawing the layer over a view in the middle of the frame, among the world's draws (the picture
     // sent to a joined player is taken there): these ready-made draws are the layer's all the same, squeezed like
     // it, except one that covers the whole picture.
@@ -136,10 +135,28 @@ struct Flat2D {
     bool cover = false;
 };
 inline Flat2D g_flat2d;
-// [local change, The Suffering: Ties That Bind] Two views side by side, and the title draws something over the
+// [local change, The Suffering: Ties That Bind] Two views in one frame (set by the title, game thread). Each view's
+// rectangle as shares of the frame's width and height, and how the 4:3 layout is squeezed in it (across for a wider
+// view, down for a narrower one). Two layouts:
+//   - side by side (a split screen on one monitor): the left and the right half, shown as one picture;
+//   - stacked (an online game, the second player on another PC): the upper and the lower half, each a whole
+//     picture of its own. The upper is shown in this window, the lower is made into the joined player's picture
+//     (g_friend); nothing is one picture across both.
+struct Views {
+    float rect[2][4] = {{0, 0, 0.5f, 1}, {0.5f, 0, 0.5f, 1}};  // x, y, width, height
+    float sx[2] = {1, 1}, sy[2] = {1, 1};
+    bool stacked = false;
+};
+inline Views g_views;
+// ... and how the frame being drawn is laid out, set by the title on its own thread while it draws the frame and
+// taken by the frame's present, so that a frame is never shown by the rule of the frame before or after it (a
+// frame the title says nothing for is one picture): 0 one picture, 1 two views stacked, 2 two views side by side.
+inline std::atomic<uint32_t> g_frame_layout{0};
+inline uint32_t g_frame_layout_now = 0;  // ... of the frame being presented (the presenting thread's own)
+// [local change, The Suffering: Ties That Bind] Two views in one frame, and the title draws something over the
 // whole finished frame that belongs to one view only (the creature form's coloured picture, a pass over the frame
-// after both views are in it). While this is 1 or 2 (set by the title, game thread) every draw is clipped to the left
-// or the right half of its own target.
+// after both views are in it). While this is 1 or 2 (set by the title, game thread) every draw is clipped to that
+// view's rectangle of its own target (g_views); 3: to nothing (it is for a view that is not in this frame).
 inline int g_clip_half = 0;
 // [local change, The Suffering: Ties That Bind] Even letter spacing (xdk/d3d8.cpp LetterShift): the title raises
 // g_letter_string when it begins and ends a string and holds g_letter_now while it draws one of its letters.
@@ -205,5 +222,55 @@ inline PartnerArrow g_partner_arrow[2];
 // where the title's picture is in the window (left, top, width, height in back buffer pixels), for a title that
 // draws over it in the ImGui layer (GameInfo::ui)
 inline std::atomic<float> g_picture[4] = {};
+
+// [local change, The Suffering: Ties That Bind] The joined player's picture: an online game's second view, never
+// shown in this window. While `on`, each present makes a picture of width x height pixels from the frame: with
+// two views stacked the lower view fills it; a frame that is one picture is put into it whole, with bars where
+// the shapes differ. The view's own layer (ViewLayer, below) is drawn over it, and the sink gets it as BGRA rows
+// on a thread of the backend's as soon as the GPU has finished it (not a present later). `made_us` is the
+// steady clock at the present, in microseconds; `views` is the frame's layout (g_frame_layout); `tag` is a number
+// of the title's own for the frame (what `tag` held when the title presented it: the newest of the joined player's
+// controller reports the frame was made with, so that his PC can tell how long his stick takes to show).
+struct FriendPicture {
+    using Sink = void (*)(const uint8_t* bgra, uint32_t w, uint32_t h, uint32_t pitch, uint64_t made_us, uint32_t views, uint32_t tag);
+    std::atomic<bool> on{false};
+    std::atomic<uint32_t> width{0}, height{0};
+    std::atomic<Sink> sink{nullptr};
+    std::atomic<uint32_t> made{0}, dropped{0};  // pictures handed to the sink, and left out because it was still busy
+    std::atomic<uint32_t> tag{0};
+    // what the frame has for it: the rows and columns of the part the picture is made from (a picture with more
+    // rows than that is no sharper), written at each present
+    std::atomic<uint32_t> source_w{0}, source_h{0};
+};
+inline FriendPicture g_friend;
+inline uint32_t g_friend_tag_now = 0;  // ... the tag of the frame being presented (the presenting thread's own)
+// ... and on the joined player's own PC: the picture that came from the host is shown in the window, in the title's
+// frame's place (his own game stays behind it), fitted by its own shape and through this PC's own brightness. The
+// source is asked at each present: the newest picture as BGRA rows `pitch` bytes apart, kept until the next call,
+// and a number that changes when the picture does (the backend keeps its copy meanwhile); null: the title's own
+// frame is shown.
+struct JoinPicture {
+    using Source = const uint8_t* (*)(uint32_t& w, uint32_t& h, uint32_t& pitch, uint32_t& serial);
+    std::atomic<Source> source{nullptr};
+};
+inline JoinPicture g_join;
+
+}  // namespace gpu
+struct ImDrawList;
+namespace gpu {
+// [local change, The Suffering: Ties That Bind] A view's own layer over the finished picture (the partner's health
+// bar, the second player's own bar and ammunition, the arrow above the partner's head), for the title's
+// GameInfo::ui: where it is drawn and how the title's 640 x 480 layout lies in the view there, in that list's
+// pixels. Set by the backend for the duration of the call. With two views side by side both are in the window;
+// stacked, the first view is the window's picture and the second the joined player's (no list while none is made).
+struct ViewLayer {
+    ImDrawList* list = nullptr;          // null: this view has no layer now
+    float xa = 0, xb = 0, ya = 0, yb = 0;  // layout to pixels: x = xa + xb * lx, y = ya + yb * ly (the top's rows)
+    float x = 0, y = 0, w = 0, h = 0;    // the view's rectangle
+    float rows = 0;                      // the height of the picture the view is in (line widths and sizes go by it)
+    float X(float lx) const { return xa + xb * lx; }
+    float Y(float ly) const { return ya + yb * ly; }
+};
+inline ViewLayer g_view_layer[2];
 
 }  // namespace gpu

@@ -1,0 +1,9 @@
+# Player 1 of an online test game (tools\pair.ps1; times from the moment the level is in play): walks, looks round,
+# pauses for some seconds, goes on
+8 LS 2
+12 RSR 1.5
+16 LSL 1.5
+24 START
+30 START
+33 LS 2
+36 RSL 1.5

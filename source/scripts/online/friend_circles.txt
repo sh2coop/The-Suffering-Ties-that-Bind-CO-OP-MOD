@@ -1,0 +1,23 @@
+# The joined player of an online test game (times from the moment the host's level is on his screen): he walks
+# in circles the whole time, and his window's picture is taken every ten seconds (the long games).
+8 LS 400
+8 RSR 400
+15 !MARK:f_15
+25 !MARK:f_25
+35 !MARK:f_35
+45 !MARK:f_45
+55 !MARK:f_55
+65 !MARK:f_65
+75 !MARK:f_75
+85 !MARK:f_85
+95 !MARK:f_95
+105 !MARK:f_105
+115 !MARK:f_115
+125 !MARK:f_125
+135 !MARK:f_135
+145 !MARK:f_145
+155 !MARK:f_155
+165 !MARK:f_165
+175 !MARK:f_175
+185 !MARK:f_185
+195 !MARK:f_195

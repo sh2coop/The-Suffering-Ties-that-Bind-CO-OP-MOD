@@ -1,0 +1,21 @@
+# Player 1 of an online test game after the friend opened his own settings page from his pause menu and dropped out
+# with it up (friend_page_*.txt). Player 1 waits, then uses the page that is his now: down, down, right, left;
+# B back to the pause menu, B back to the game; walks; his own pause menu and out again.
+5 LS 1.0
+31 !MARK:p2_gone
+39 !MARK:before_p1
+40 DOWN
+41.5 DOWN
+43 RIGHT
+44.5 !MARK:p1_on_page
+45 LEFT
+46.5 B 0.2
+48 !MARK:back_one
+49 B 0.2
+50.5 !MARK:back_two
+52 LS 2
+56 START 0.2
+57.5 !MARK:own_pause
+58 DOWN
+60 START 0.2
+62 LS 1.5

@@ -1,0 +1,5 @@
+# The joined player of an online test game (times from the moment the host's level is on his screen): he walks,
+# and at 20 s his game is gone without a word (a crash, the Task Manager, a power cut).
+8 LS 1.5
+12 RSR 1
+20 !KILL

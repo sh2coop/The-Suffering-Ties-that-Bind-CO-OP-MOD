@@ -1,0 +1,12 @@
+# Online co-op, the test set: WHAT HAPPENS IN A GAME, with the friend in (tools/lane.sh). Read with tools/setread.py,
+# the logs and the marked pictures.
+# the friend's death: "Player 2 is down", back beside Player 1 after five seconds, his picture goes on
+ev1|80|scripts/online/host_walk.txt|scripts/online/friend_long.txt|S2_COOP_HURT2=1277,0|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+# a level's exit: the friend sees the loading screen and is Player 2 again in the next level
+ev2|90|scripts/online/host_walk.txt|scripts/online/friend_long.txt|S2_COOP_EXIT=1500|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+# Player 1 saves (the friend is not saved) and loads that save
+ev3|100|scripts/save_load.txt|scripts/online/friend_long.txt|S2_MENU_TRACE=1|S2_TEST_SCRIPT_FROM_LEVEL=1|-Save 95C5109A1128
+# a save is loaded, the level's exit taken, the theatre's door opened and its scene watched to the end
+ev4|215|scripts/online/host_theatre_watch.txt|scripts/online/friend_long.txt|S2_COOP_EXIT=3000;S2_TEST_PUT=3700,1,157.0,28.02,192.7,-90|S2_TEST_SCRIPT_FROM_LEVEL=1|-Save 95C5109A1128 -Dumps 100,112,125,140,165,180 LEVEL=03_Streets_South\03b_Streets
+# the friend changes into the creature; both teleports
+ev5|110|scripts/online/host_teleports.txt|scripts/online/friend_creature.txt|S2_TEST_METER=1200,2|S2_TEST_SCRIPT_FROM_LEVEL=1|-

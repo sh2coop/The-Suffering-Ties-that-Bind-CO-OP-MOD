@@ -7,15 +7,23 @@
 //               screen, Borderless, Windowed), Picture shape (Automatic, 4:3, 16:10, 16:9, 21:9, 32:9), Frame rate
 //               (60, 120, the monitor's, no limit), VSync, HD textures (Off, Automatic, 2x, 4x: the set made on this
 //               PC by tools\launcher\hdtex.h; switching it on the first time starts the making)
-//     Co-op     Co-op (Off, Split screen), Player 1 character and Player 2 character (Torque or Blackmore: skins.cpp),
-//               Player 1 look and Player 2 look (Normal or Inverted, each player's own), Player 2 look speed
+//     Co-op     Co-op (Off, Split screen, Online). With Online this PC hosts a game for a friend's PC (net.cpp) and
+//               the rows of online play are on the page: Invite code (the code a friend joins with, from the
+//               meeting point: meet.cpp; A copies it), Join (a friend's code, entered a letter and a digit at a
+//               time or typed; A joins), Address (a host's address on one's own network, entered a digit at a
+//               time or typed), Volume when joined, and a line that says who is in whose game
+//     Players   Player 1 character and Player 2 character (Torque or Blackmore: skins.cpp), Player 1 look and
+//               Player 2 look (Normal or Inverted, each player's own), Player 2 look speed
 //     Sound     HD sound (Off, On: the set made on this PC by tools\launcher\hdsound.h; switching it on the first time
 //               starts the making, src\game\hdsound.cpp)
 // Up and down move between the slider and the rows, left and right (or A) change the row's value, and a change
 // takes effect at once and is saved. Before a new game starts the game shows its own brightness page, without
 // these rows (since 2026-11-26: the constructor's hook, below). The main menu's "Co-op" entry opens the page at its
-// Co-op section; Player 2's pause menu opens it as his own page, with his three rows only (his character and his look).
-// (Online co-op was here until 2026-11-27, when the owner dropped it: "I want to abandon online co-op entirely".)
+// Co-op section; Player 2's pause menu opens it as his own page, with his rows only (his character, his look, and
+// for a player on another PC his volume).
+// (Online co-op was here until 2026-11-27, when the owner dropped it: "I want to abandon online co-op entirely". It
+// is back since 2026-12-22: "implement ... peer to peer online coop", and "find a way to do it peer to peer without
+// tailscale ... and don't require port forwarding for either party": hence the invite code.)
 //
 // How the game's menus work (read from the code; xbox\NOTES.md has the longer account):
 //   - A screen is a widget (base constructor 0x13F010(template)), its children at +0x50 (array), +0x58 (count);
@@ -24,6 +32,11 @@
 //   - A text widget (0xBC bytes, constructor 0x140450(template), methods 0x340E40) shows a string: 0x13F610(wide
 //     string) sets it, 0x1403E0(id) sets one of the game's own (the id stays at +0x80; the characters are at +0x68,
 //     their count and one at +0x6C). 0x13C900(child) adds a widget to a screen.
+//     Its layout is 0x140010 (method +0x58, no arguments; the draw 0x13F740 uses its result): the string is
+//     broken into lines no wider than the box less the template's side margins (properties 0x20 and 0x21), at
+//     most as many as the word at +0x84 says (0x13FF70(n) sets that and makes the two lists of n: where each line
+//     starts at +0x8C, how wide it is at +0x98); the lines it made are counted at +0x88, the widest is at +0xA4,
+//     their height at +0xA8. What is over after the last line is dropped, and the box clips what it does not hold.
 //   - The Brightness screen: constructor 0x14BF00 (methods 0x341850), slider at +0x68, input 0x14BDA0, once a frame
 //     0x14C340, destructor 0x14BEE0. Input events: 0x40A up, 0x40B down, 0x40C left, 0x40D right, 0x41A accept (A,
 //     START), 0x421 back (B, BACK), 0x450 (X). Up and down do nothing on the original page.
@@ -50,15 +63,25 @@
 #include "core/input.h"
 #include "core/log.h"
 #include "kernel/memory.h"
+#include "net.h"
 #include "xdk/hle.h"
 
 namespace game_view {
 extern uint32_t g_shape_setting;  // width * 1000 / height of the picture, 0 for the output's own shape (view.cpp)
 }
+namespace game_pad {
+double ScriptLost();  // pad.cpp (tests): how far the scripts' clock is behind the session's
+}
 
 namespace game_coop {             // coop.cpp
-extern uint32_t g_mode_setting;   // 0 off, 1 split screen (kept in the settings file as "coop")
-extern uint32_t g_p2_invert, g_p2_speed;  // Player 2's own look: inverted or not, and his speed in per cent
+extern uint32_t g_mode_setting;   // 0 off, 1 split screen, 2 online: this PC hosts (kept in the settings file as "coop")
+extern uint32_t g_p2_volume;      // how loud a host's game is on this PC when it has joined one (per cent)
+// Player 2's own settings as they hold now (a joined player's own while one is in, else this PC's): 0 look
+// inverted, 1 look speed in per cent, 2 volume in per cent, 3 character. Set: true when it is this PC's own and the
+// settings file is to be written.
+uint32_t P2Setting(int which);
+bool SetP2Setting(int which, uint32_t value);
+bool RemoteIn();  // an online game's joined player is in: he is Player 2
 int Pauser();  // 0 not paused, 1 or 2: whose pause menu is up
 std::string CallersOf(X86Context& ctx);  // (traces)
 }
@@ -80,6 +103,8 @@ extern uint32_t g_invert_pitch;  // Player 1's Invert Pitch Axis, kept between r
 namespace {
 using Clock = std::chrono::steady_clock;
 constexpr uint32_t kAlloc = 0x229E10, kTextCtor = 0x140450, kAddChild = 0x13C900, kSetText = 0x13F610, kSetTextId = 0x1403E0;
+constexpr uint32_t kLayout = 0x140010, kSetLinesMost = 0x13FF70;
+constexpr uint32_t kCopy = 0x74, kLinesMost = 0x84, kLines = 0x88, kStarts = 0x8C, kWidths = 0x98, kWidest = 0xA4, kTall = 0xA8, kScaleX = 0xB4, kScaleY = 0xB8;
 constexpr uint32_t kTextMethods = 0x340E40;
 constexpr uint32_t kChildren = 0x50, kCount = 0x58, kTemplate = 0x0C, kState = 0x24, kX = 0x38, kY = 0x3C, kW = 0x40, kH = 0x44;
 constexpr uint32_t kString = 0x68, kStringSize = 0x6C, kTextId = 0x80;
@@ -88,14 +113,46 @@ constexpr uint32_t kSetState = 0x38;
 constexpr uint32_t kUp = 0x40A, kDown = 0x40B, kLeft = 0x40C, kRight = 0x40D, kAccept = 0x41A, kBack = 0x421;
 constexpr uint32_t kHidden = 2, kIdle = 4, kHighlighted = 5;
 
-// The rows. The page shows one section at a time (the first row chooses it: Display, or Co-op), so that it is
-// never crowded: a section has at most five rows under its heading, 20 apart. Player 2's own page (he opened it
-// from his pause menu) has his three rows and nothing else.
-enum Row { kSection, kResolution, kWindow, kShape, kRate, kVsync, kHd, kCoop, kChar1, kChar2, kLook1, kLook, kSpeed, kHdSound, kRows };
-int g_section = 0;  // 0 Display, 1 Co-op, 2 Sound
-constexpr int kSections = 3;
-constexpr const char* kSectionNames[kSections] = {"Display", "Co-op", "Sound"};
-enum Coop { kOff, kSplit, kCoops };
+// The rows. The page shows one section at a time (the first row chooses it: Display, Co-op, Players or Sound), so
+// that it is never crowded: a section has at most six rows under its heading, 20 apart. Player 2's own page (he
+// opened it from his pause menu) has his rows and nothing else. The rows are in the order they are shown in.
+enum Row {
+    kSection, kResolution, kWindow, kShape, kRate, kVsync, kHd,
+    kCoop, kInvite, kJoin, kAddress, kVolume, kLink,        // (the five after Co-op: online play, while Co-op is Online)
+    kChar1, kChar2, kLook1, kLook, kSpeed, kVolume2,        // (the last: a joined player's own volume, on his page)
+    kHdSound, kRows
+};
+int g_section = 0;  // 0 Display, 1 Co-op, 2 Players, 3 Sound
+
+// Where a widget's words are (16-bit characters, `size` of them with the closing 0), or 0 when it has none of `least` to
+// `most` characters or they cannot be read. What is read has to lie in committed memory, and no byte more is asked
+// for. Until 2026-12-24 the byte after the words, and the one after the widget's text number, was looked at too: a
+// widget or words that end just where the game's committed memory does counted as none, and 2 of 83 pause screens of
+// the test games kept the console's "Friends" for their last entry instead of "Co-op" (the owner's session 32 before
+// them). S2_TEST_WORDS_ASBEFORE=1: as it was.
+uint32_t WordsOf(uint32_t w, uint32_t& size, uint32_t least = 2, uint32_t most = 64) {
+    size = 0;
+    if (!w || !mem::Spans(w, kStringSize + 3)) return 0;
+    const uint32_t at = kernel::R32(w + kString), n = kernel::R32(w + kStringSize);
+    if (!at || n < least || n > most || !mem::Spans(at, n * 2 - 1)) return 0;
+    const bool widget = !mem::Spans(w, kTextId + 4);
+    if (widget || !mem::IsCommitted(at + n * 2)) {
+        static const bool before = std::getenv("S2_TEST_WORDS_ASBEFORE") != nullptr;
+        static int said = 0;
+        if (said++ < 6) {
+            std::string text;
+            for (uint32_t i = 0; i + 1 < n; i++) text += char(kernel::R16(at + i * 2) & 0x7F);
+            LOGI("menu: \"%s\" is at the end of the game's committed memory (the %s: widget %08X, words %08X)%s", text.c_str(), widget ? "widget" : "words", w, at,
+                 before ? ": not seen, as it was" : "");
+        }
+        if (before) return 0;
+    }
+    size = n;
+    return at;
+}
+constexpr int kSections = 4;
+constexpr const char* kSectionNames[kSections] = {"Display", "Co-op", "Player", "Sound"};
+enum Coop { kOff, kSplit, kOnline, kCoops };
 
 struct Page {
     uint32_t screen = 0, slider = 0;
@@ -105,6 +162,16 @@ struct Page {
     std::vector<uint16_t> words_own;  // or its characters when it has no id
     uint32_t rows[kRows] = {};
     std::string shown[kRows];  // what each row says now
+    std::string asked[kRows];  // ... and what it was to say (its longest wording: a shorter one is shown when that does not fit)
+    uint32_t probe = 0;        // a text widget that is never shown: the game's own layout says how a string would be laid out
+    uint32_t probe_most = 0;   // ... and how many lines it may make now
+    float row_width = 0;
+    uint32_t row_most = 0, words_most = 0;  // how many lines a row's widget and the instructions' may make
+    int words_lines = 5;       // how many lines the instructions' box shows
+    bool row_seen[kRows] = {}; // the row's own layout of what it says now has been read back (the witness)
+    bool words_seen = false;
+    std::string help_asked;    // the instructions' longest wording now,
+    std::string help_next;     // ... and the one that fits their box
     float slot_top = 0, slot_step = 0, margin = 0;  // where the visible rows go, one after another
     float row_y[kRows] = {};
     uint32_t title = 0;
@@ -215,7 +282,7 @@ constexpr const char* kShapeNames[] = {"Automatic", "4:3", "16:10", "16:9", "21:
 constexpr uint32_t kRates[] = {60, 120, app::kFpsCapRefresh, 0};
 constexpr const char* kRateNames[] = {"60", "120", "Monitor's", "No limit"};
 constexpr const char* kWindowNames[] = {"Full screen", "Borderless", "Windowed"};
-constexpr const char* kCoopNames[kCoops] = {"Off", "Split screen"};
+constexpr const char* kCoopNames[kCoops] = {"Off", "Split screen", "Online"};
 
 template <typename T, size_t N>
 int IndexOf(const T (&list)[N], T value) {
@@ -227,9 +294,10 @@ int IndexOf(const T (&list)[N], T value) {
 // ---- co-op: the choice ------------------------------------------------------------------------------------------
 
 // The Co-op row's choice: the saved setting. Split screen takes effect at once (coop.cpp: Player 2 comes in when a
-// level is in play, and is taken out when it is switched off).
-int CoopChoice() { return game_coop::g_mode_setting == 1 ? kSplit : kOff; }
-void SetCoop(int choice) { game_coop::g_mode_setting = choice == kSplit ? 1 : 0; }
+// level is in play, and is taken out when it is switched off). So does Online: this PC hosts from the next frame on
+// (net.cpp follows the setting), and stops when the row is moved on, which ends the game of whoever had joined.
+int CoopChoice() { return game_coop::g_mode_setting == 2 ? kOnline : game_coop::g_mode_setting == 1 ? kSplit : kOff; }
+void SetCoop(int choice) { game_coop::g_mode_setting = choice == kOnline ? 2 : choice == kSplit ? 1 : 0; }
 
 // ---- the look of each player ----------------------------------------------------------------------------------------
 // The game has one "Invert Pitch Axis" (Options, Controller Settings) and applies it to every Player (the Pitch
@@ -289,19 +357,569 @@ uint32_t NextCharacter(uint32_t body, int dir) {
     return uint32_t((int(std::min(body, count - 1)) + dir + int(count)) % int(count));
 }
 
-// ---- what the rows say -----------------------------------------------------------------------------------------
+// ---- online play: the rows under Co-op while it is Online ---------------------------------------------------------
+// (The owner, 2026-12-22: "find a way to do it peer to peer without tailscale ... and don't require port forwarding
+// for either party".) net.cpp has the link between two games, meet.cpp the meeting point that gives a host its
+// invite code. Nothing of it is asked for while Co-op is Off or Split screen: the game then opens no port.
 
 // Player 2 opened this page from his own pause menu: it is his settings page, and only his rows are on it
 bool SecondsPage() { return game_coop::Pauser() == 2; }
+// the rows of online play are on the page now
+bool OnlineRows() { return !SecondsPage() && g_section == 1 && CoopChoice() == kOnline; }
+
+struct Online {
+    int internet = 0;               // this PC's internet connection as net.cpp has it (OutsideKind)
+    std::string code;               // the friend's code entered last, for the next time (this run of the game)
+    Clock::time_point copied{};     // the invite code was copied then: the row says so for a moment
+    Clock::time_point end_asked{};  // the Co-op row was moved while a friend is in: once more within a moment ends his game
+};
+Online g_online;
+
+// Once a frame while the rows are up (asking keeps the address servers asked: net.cpp).
+void OnlineRead() { g_online.internet = game_net::OutsideKind(); }
+// a PC's name as the page shows it (fifteen characters, a Windows PC's name at its longest)
+std::string Short(const std::string& name) { return name.substr(0, 15); }
+// The friend in this PC's game, as the instructions name him: by his PC's name, or in plain words when the
+// instructions are worded again because they were too long with the name (Refresh).
+bool g_no_name = false;
+std::string Friend(const char* otherwise) { return g_no_name ? std::string(otherwise) : Short(game_net::FriendName()); }
+// the Co-op row was moved a moment ago while a friend is in: the next move ends his game
+bool EndAsked() {
+    return g_online.end_asked != Clock::time_point{} && Clock::now() - g_online.end_asked < std::chrono::seconds(4) && game_net::HostHasPlayer();
+}
+// what went wrong or ended last, when it is about joining (net.cpp's other note is about hosting)
+std::string JoinNote() {
+    std::string note = game_net::LastNote(g_no_name);
+    return note.rfind("Cannot host", 0) == 0 ? std::string() : note;
+}
+
+// ---- a host's address, entered --------------------------------------------------------------------------------------
+// Without a code: two PCs on one home network, when the meeting point cannot be had. Four numbers
+// of three digits, as on a console's network screen: a controller turns one digit at a time, a keyboard types the
+// numbers (a full stop goes on to the next one) and Ctrl+V takes an address out of whatever text is on the
+// clipboard. The address entered last stays (join_ip in the settings file: net.cpp keeps it there when a join
+// begins).
+const std::string& Address() { return app::Get().join_ip; }
+
+// "a.b.c.d" at the start of a text (all of it, when whole)
+bool Quad(const char* s, int out[4], bool whole) {
+    unsigned f[4];
+    int used = 0;
+    if (!std::isdigit(static_cast<unsigned char>(s[0]))) return false;
+    if (std::sscanf(s, "%3u.%3u.%3u.%3u%n", &f[0], &f[1], &f[2], &f[3], &used) != 4) return false;
+    for (unsigned v : f)
+        if (v > 255) return false;
+    char after = s[used];
+    if (whole ? after != 0 : (std::isdigit(static_cast<unsigned char>(after)) != 0)) return false;
+    for (int i = 0; i < 4; i++) out[i] = int(f[i]);
+    return true;
+}
+std::string QuadText(const int f[4]) {
+    char out[24];
+    std::snprintf(out, sizeof out, "%d.%d.%d.%d", f[0], f[1], f[2], f[3]);
+    return out;
+}
+
+constexpr int kFields = 4, kDigits = 12;
+struct Entry {
+    int field[kFields] = {};
+    int caret = 0;      // the digit in hand, 0 to 11
+    int typed = 0;      // digits typed into this number from a keyboard so far
+    bool full = false;  // the last digit typed filled its number and went on to the next (a full stop typed now is
+                        // the one between the two, not a step further)
+};
+Entry g_entry;
+// 0 nothing is being entered, 1 a host's address, 2 a friend's code (the controller code asks: the keyboard's letters
+// are letters meanwhile, and Backspace is not the BACK button)
+std::atomic<int> g_typing{0};
+// One press of a button is several events (A is 0x412, 0x418, 0x41A, 0x420 and 0x44B). When the entry ends on one
+// of them, the others of that press are not the page's: for this many frames more the page's events are dropped
+// and B does not close the page.
+int g_after_entry = 0;
+
+int FieldAt(int caret) { return std::clamp(caret / 3, 0, kFields - 1); }
+int LastOf(int n) { return n * 3 + 2; }
+int DigitsOf(int value) { return value >= 100 ? 3 : value >= 10 ? 2 : value > 0 ? 1 : 0; }
+
+Clock::time_point g_entry_opened{};  // when the address or the code entry was opened last
+void EntryStart() {
+    g_entry = {};
+    g_entry_opened = Clock::now();
+    if (!Quad(Address().c_str(), g_entry.field, true)) g_entry.field[0] = 192, g_entry.field[1] = 168;  // (as most home networks begin)
+    g_typing = 1;
+    game_net::ClearNote();  // (what the last try came to is about the address before)
+    LOGI("menu: a host's address is being entered");
+}
+void EntryEnd(bool keep) {
+    g_typing = 0;
+    g_after_entry = 2;
+    LOGI("menu: the address was %s", keep ? "entered" : "left as it was");
+    if (!keep) return;
+    bool started = game_net::JoinAddress(QuadText(g_entry.field));
+    LOGR("menu: joining by address %s", started ? "started" : "did not start");
+}
+void EntryMove(int dir) {
+    g_entry.caret = std::clamp(g_entry.caret + dir, 0, kDigits - 1);
+    g_entry.typed = 0;
+    g_entry.full = false;
+}
+// the digit in hand, one up or down; values that would take its number past 255 are passed over
+void EntryTurn(int dir) {
+    int n = FieldAt(g_entry.caret);
+    int& field = g_entry.field[n];
+    int place = 1;
+    for (int i = g_entry.caret; i < LastOf(n); i++) place *= 10;
+    int digit = field / place % 10;
+    for (int step = 1; step <= 10; step++) {
+        int next = ((digit + dir * step) % 10 + 10) % 10;
+        int value = field + (next - digit) * place;
+        if (value <= 255) {
+            field = value;
+            break;
+        }
+    }
+    g_entry.typed = 0;
+    g_entry.full = false;
+}
+void EntryDigit(int digit) {
+    int n = FieldAt(g_entry.caret);
+    int& field = g_entry.field[n];
+    field = g_entry.typed ? std::min(field * 10 + digit, 255) : digit;
+    g_entry.typed++;
+    g_entry.caret = LastOf(n);
+    g_entry.full = false;
+    if (g_entry.typed < 3 && field * 10 <= 255) return;  // room for another digit
+    g_entry.typed = 0;
+    if (n < kFields - 1) g_entry.caret = n * 3 + 3, g_entry.full = true;
+}
+void EntryNext() {  // a full stop
+    int n = FieldAt(g_entry.caret);
+    if (n < kFields - 1 && !g_entry.full) g_entry.caret = n * 3 + 3;
+    g_entry.typed = 0;
+    g_entry.full = false;
+}
+void EntryDelete() {  // Backspace: the number's last digit goes; from a number that is nought, back to the one before
+    g_entry.full = false;
+    int n = FieldAt(g_entry.caret);
+    if (g_entry.field[n]) {
+        g_entry.field[n] /= 10;
+        g_entry.caret = LastOf(n);
+        g_entry.typed = DigitsOf(g_entry.field[n]);  // (the next digit typed goes behind what is left)
+    } else if (n > 0) {
+        g_entry.caret = LastOf(n - 1);
+        g_entry.typed = 0;
+    }
+}
+// "100.101.1[0]2.103": the digit in hand in brackets
+std::string EntryText() {
+    char cells[24];
+    std::snprintf(cells, sizeof cells, "%03d.%03d.%03d.%03d", g_entry.field[0], g_entry.field[1], g_entry.field[2], g_entry.field[3]);
+    std::string out;
+    int digit = 0;
+    for (const char* c = cells; *c; c++) {
+        bool is_digit = *c != '.';
+        bool hand = is_digit && digit == g_entry.caret;
+        if (hand) out += '[';
+        out += *c;
+        if (hand) out += ']';
+        digit += is_digit;
+    }
+    return out;
+}
+
+
+// ---- a friend's invite code, entered ----------------------------------------------------------------------------------
+// Four letters and four digits, WOLF-4271 (the meeting point's codes: meet.cpp). A controller turns one letter or
+// digit at a time, a keyboard types them, and Ctrl+V takes a code out of whatever text is on the clipboard (a
+// friend's message with it in). A joins. The code entered last comes up again the next time.
+constexpr int kCells = 8;
+struct CodeEntry {
+    char cell[kCells + 1] = "AAAA0000";
+    int caret = 0;  // the letter or digit in hand, 0 to 7
+};
+CodeEntry g_code;
+bool LetterCell(int i) { return i < 4; }
+std::string CodeOf(const CodeEntry& c) { return std::string(c.cell, 4) + "-" + std::string(c.cell + 4, 4); }
+
+void CodeStart() {
+    g_code = {};
+    g_entry_opened = Clock::now();
+    if (g_online.code.size() == 9) std::memcpy(g_code.cell, g_online.code.c_str(), 4), std::memcpy(g_code.cell + 4, g_online.code.c_str() + 5, 4);
+    g_typing = 2;
+    game_net::ClearNote();  // (what the last try came to is about the code before)
+    LOGI("menu: a friend's code is being entered");
+}
+void CodeEnd(bool keep) {
+    g_typing = 0;
+    g_after_entry = 2;
+    LOGI("menu: the code was %s", keep ? "entered" : "left as it was");
+    if (!keep) return;
+    g_online.code = CodeOf(g_code);
+    bool started = game_net::JoinCode(g_online.code);
+    LOGR("menu: joining with the code %s %s", g_online.code.c_str(), started ? "started" : "did not start");
+}
+void CodeMove(int dir) { g_code.caret = std::clamp(g_code.caret + dir, 0, kCells - 1); }
+void CodeTurn(int dir) {
+    char& c = g_code.cell[g_code.caret];
+    if (LetterCell(g_code.caret)) c = char('A' + ((c - 'A' + dir) % 26 + 26) % 26);
+    else c = char('0' + ((c - '0' + dir) % 10 + 10) % 10);
+}
+// a letter or a digit from the keyboard: it goes into the place in hand when it is of that kind, and the next
+// place is in hand
+void CodeType(char key) {
+    bool letter = key >= 'A' && key <= 'Z';
+    if (letter != LetterCell(g_code.caret)) {
+        // (a digit typed after the fourth letter was skipped over, or a letter typed too early: the first place of
+        // its kind that the hand has not passed)
+        if (!letter && g_code.caret < 4) g_code.caret = 4;
+        else return;
+    }
+    g_code.cell[g_code.caret] = key;
+    if (g_code.caret < kCells - 1) g_code.caret++;
+}
+void CodeDelete() {  // Backspace: the place before the one in hand is in hand, as it was before anything was entered
+    if (g_code.caret > 0) g_code.caret--;
+    g_code.cell[g_code.caret] = LetterCell(g_code.caret) ? 'A' : '0';
+}
+// "WO[L]F-4271": the letter or digit in hand in brackets
+std::string CodeText() {
+    std::string out;
+    for (int i = 0; i < kCells; i++) {
+        if (i == 4) out += '-';
+        if (i == g_code.caret) out += '[';
+        out += g_code.cell[i];
+        if (i == g_code.caret) out += ']';
+    }
+    return out;
+}
+// a code anywhere in a text: four letters, a dash or a space or nothing, four digits ("": none)
+std::string CodeIn(const std::string& text) {
+    for (size_t i = 0; i + 8 <= text.size(); i++) {
+        if (i && std::isalnum(static_cast<unsigned char>(text[i - 1]))) continue;
+        size_t at = i;
+        std::string letters, digits;
+        while (letters.size() < 4 && at < text.size() && std::isalpha(static_cast<unsigned char>(text[at]))) letters += char(std::toupper(static_cast<unsigned char>(text[at++])));
+        if (letters.size() != 4) continue;
+        if (at < text.size() && (text[at] == '-' || text[at] == ' ')) at++;
+        while (digits.size() < 4 && at < text.size() && std::isdigit(static_cast<unsigned char>(text[at]))) digits += text[at++];
+        if (digits.size() != 4 || (at < text.size() && std::isalnum(static_cast<unsigned char>(text[at])))) continue;
+        return letters + "-" + digits;
+    }
+    return "";
+}
+
+// Tests: S2_KEYS="70:1,70.3:9,71:.,75:b,76:v" are keys of the keyboard at those seconds after the start, in place of
+// the real ones (a test must not type into whatever window the player has in front): a digit, a full stop, a
+// capital letter, b Backspace, d Delete, e Escape, n Enter, v Ctrl+V (the clipboard is then the text in
+// S2_KEYS_PASTE), c Ctrl+C (what is copied goes to the log and to the file S2_KEYS_COPY names, not to the
+// clipboard).
+const Clock::time_point g_started = Clock::now();
+struct TestKey {
+    double at;
+    char key;
+};
+std::vector<TestKey>& TestKeys() {
+    static std::vector<TestKey> keys = [] {
+        std::vector<TestKey> out;
+        const char* v = std::getenv("S2_KEYS");
+        while (v && *v) {
+            double at = 0;
+            char key = 0;
+            if (std::sscanf(v, "%lf:%c", &at, &key) == 2) out.push_back({at, key});
+            v = std::strchr(v, ',');
+            if (v) v++;
+        }
+        return out;
+    }();
+    return keys;
+}
+char TestKeyNow() {
+    double t = std::chrono::duration<double>(Clock::now() - g_started).count() - game_pad::ScriptLost();
+    for (TestKey& k : TestKeys())
+        if (k.key && t >= k.at) {
+            char key = k.key;
+            k.key = 0;
+            return key;
+        }
+    return 0;
+}
+
+#ifdef _WIN32
+// a key went down since the last look
+bool Pressed(int vk) {
+    static bool down[256] = {};
+    bool now = (GetAsyncKeyState(vk) & 0x8000) != 0;
+    bool edge = now && !down[vk & 255];
+    down[vk & 255] = now;
+    return edge;
+}
+std::string Clipboard() {
+    std::string out;
+    if (!TestKeys().empty()) return std::getenv("S2_KEYS_PASTE") ? std::getenv("S2_KEYS_PASTE") : "";
+    if (!OpenClipboard(nullptr)) return out;
+    if (HANDLE h = GetClipboardData(CF_TEXT)) {
+        if (const char* text = static_cast<const char*>(GlobalLock(h))) {
+            out.assign(text, strnlen(text, 256));
+            GlobalUnlock(h);
+        }
+    }
+    CloseClipboard();
+    return out;
+}
+// Ctrl+V: the first address anywhere in the clipboard's text (a friend's message with it in) becomes the address
+// in hand; A then joins it.
+void Paste() {
+    std::string text = Clipboard();
+    for (size_t i = 0; i < text.size(); i++) {
+        char before = i ? text[i - 1] : ' ';
+        if (std::isdigit(static_cast<unsigned char>(before)) || before == '.') continue;
+        int f[kFields];
+        if (!Quad(text.c_str() + i, f, false)) continue;
+        if (g_typing != 1) EntryStart();
+        std::copy(f, f + kFields, g_entry.field);
+        g_entry.caret = kDigits - 1;
+        g_entry.typed = 0;
+        g_entry.full = false;
+        LOGI("menu: an address was pasted");
+        return;
+    }
+    LOGI("menu: nothing like an address is on the clipboard");
+}
+// the invite code goes to the clipboard, for a message to the friend
+void Copy(const std::string& text) {
+    if (!TestKeys().empty() || std::getenv("XBE_TEST_HIDDEN")) {  // (a test must not change what the player has copied)
+        LOGI("menu: \"%s\" would be copied to the clipboard", text.c_str());
+        if (const char* file = std::getenv("S2_KEYS_COPY"))
+            if (FILE* f = std::fopen(file, "wb")) std::fwrite(text.data(), 1, text.size(), f), std::fclose(f);
+        return;
+    }
+    if (!OpenClipboard(static_cast<HWND>(app::Window()))) return;
+    EmptyClipboard();
+    if (HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, text.size() + 1)) {
+        if (char* to = static_cast<char*>(GlobalLock(h))) {
+            std::memcpy(to, text.c_str(), text.size() + 1);
+            GlobalUnlock(h);
+            if (!SetClipboardData(CF_TEXT, h)) GlobalFree(h);
+        } else GlobalFree(h);
+    }
+    CloseClipboard();
+    LOGI("menu: the invite code was copied to the clipboard");
+}
+// The keyboard on the rows of online play, once a frame. `row`: the row in focus when something can be entered or
+// copied on it (kInvite, kJoin or kAddress; -1 none). The keys are looked at either way, so that one held down
+// before the row had the focus is not a press on it.
+void Keys(int row) {
+    bool front = GetForegroundWindow() == static_cast<HWND>(app::Window());
+    bool control = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+    int digit = -1;
+    char letter = 0;
+    // (the digit keys with or without Shift: on a French keyboard the digits of the top row are typed with it)
+    for (int d = 0; d < 10; d++)
+        if (int(Pressed('0' + d)) | int(Pressed(VK_NUMPAD0 + d))) digit = d;
+    for (int c = 'A'; c <= 'Z'; c++)
+        if (Pressed(c)) letter = char(c);
+    // (with Ctrl held, V pastes and C copies, and no letter is typed)
+    bool paste = control && letter == 'V', copy = control && letter == 'C';
+    if (control) letter = 0;
+    bool next = (int(Pressed(VK_OEM_PERIOD)) | int(Pressed(VK_DECIMAL)) | int(Pressed(VK_OEM_COMMA))) != 0;
+    bool del = Pressed(VK_BACK), clear = Pressed(VK_DELETE), leave = Pressed(VK_ESCAPE), enter = Pressed(VK_RETURN);
+    if (!TestKeys().empty()) {  // (tests)
+        char key = row >= 0 ? TestKeyNow() : 0;
+        front = true, paste = key == 'v', copy = key == 'c', digit = key >= '0' && key <= '9' ? key - '0' : -1;
+        letter = key >= 'A' && key <= 'Z' ? key : 0;
+        next = key == '.', del = key == 'b', clear = key == 'd', leave = key == 'e', enter = key == 'n';
+    }
+    if (row < 0 || !front) return;
+    if (row == kInvite) {
+        if (copy && game_meet::HostState() == 2) Copy(game_meet::HostCode()), g_online.copied = Clock::now();
+        return;
+    }
+    if (row == kJoin) {
+        if (paste) {  // the first code anywhere in the clipboard's text becomes the code in hand; A then joins
+            std::string found = CodeIn(Clipboard());
+            if (found.empty()) {
+                LOGI("menu: nothing like a code is on the clipboard");
+                return;
+            }
+            if (g_typing != 2) CodeStart();
+            std::memcpy(g_code.cell, found.c_str(), 4), std::memcpy(g_code.cell + 4, found.c_str() + 5, 4);
+            g_code.caret = kCells - 1;
+            LOGI("menu: a code was pasted");
+            return;
+        }
+        // (a code is typed after A has opened the entry: before that the keyboard's letters are the controller's
+        // buttons and sticks, W and S among them)
+        if (g_typing != 2) return;
+        if (letter) CodeType(letter);
+        if (digit >= 0) CodeType(char('0' + digit));
+        if (del) CodeDelete();
+        if (clear) std::memcpy(g_code.cell, "AAAA0000", kCells), g_code.caret = 0;
+        // (Enter is the START button too, and on a page START is A: the press that opened the entry is not the
+        // press that ends it)
+        if (leave) CodeEnd(false);
+        else if (enter && Clock::now() - g_entry_opened > std::chrono::milliseconds(300)) CodeEnd(true);
+        return;
+    }
+    if (paste) {
+        Paste();
+        return;
+    }
+    if (g_typing != 1) {  // a digit typed on the row starts a new address
+        if (digit < 0) return;
+        EntryStart();
+        std::fill(g_entry.field, g_entry.field + kFields, 0);
+    }
+    if (digit >= 0) EntryDigit(digit);
+    if (next) EntryNext();
+    if (del) EntryDelete();
+    if (clear) g_entry.field[FieldAt(g_entry.caret)] = 0, g_entry.typed = 0, g_entry.full = false;
+    if (leave) EntryEnd(false);
+    else if (enter && g_typing == 1 && Clock::now() - g_entry_opened > std::chrono::milliseconds(300)) EntryEnd(true);
+}
+#endif
+
+// ---- what the rows of online play say ---------------------------------------------------------------------------------
+const char kLeaveHelp[] = "To leave the game, hold BACK (keyboard: Backspace) for two seconds.";
+std::string FriendInHelp() { return Friend("A friend") + " is playing in your game. To join another game, set Co-op to Off first: that ends his."; }
+
+// A row is one line: the game breaks a text that is too wide for its liking, and the row's box cuts the upper
+// line off (a row with a friend's PC name and the delay did that: "ms)" was all that showed; Lay, below, has the
+// game's rules). So a row that can be long has several wordings, the longest first, and Refresh shows the first
+// one that the game's own layout leaves in one line. PC names differ, and capitals are wide in this font.
+struct Wording {
+    std::string text;
+    std::string widest;  // the same with its changing number at its widest: that has to fit too, so that a wording does not come and go
+    Wording(const char* t) : text(t) {}
+    Wording(std::string t) : text(std::move(t)) {}
+    Wording(std::string t, std::string w) : text(std::move(t)), widest(std::move(w)) {}
+};
+using Texts = std::vector<Wording>;
+char g_wide_digit = '8';  // this font's widest digit (the page measures it when it is built)
+Texts InviteTexts() {
+    if (game_net::Joined()) return {"Invite code:  none while in a friend's game", "Invite code:  none while joined"};
+    switch (game_meet::HostState()) {
+        case 2: {
+            bool copied = g_online.copied != Clock::time_point{} && Clock::now() - g_online.copied < std::chrono::seconds(3);
+            return {"Invite code:  " + game_meet::HostCode() + (copied ? "  (copied)" : "")};
+        }
+        case 3: return {"Invite code:  none"};
+    }
+    return {"Invite code:  one moment"};
+}
+Texts JoinTexts() {
+    if (g_typing == 2) return {"Code:  " + CodeText()};
+    if (game_net::Joined()) {
+        std::string name = Short(game_net::JoinName());
+        if (game_net::JoinPhase() >= 2) return {"Joined " + name, name};
+        return {"Calling " + name + "...", name};
+    }
+    if (game_net::HostHasPlayer()) return {"Join:  a friend is in your game"};
+    if (g_online.code.empty()) return {"Join:  with a friend's code"};
+    return {"Join:  with a friend's code (" + g_online.code + ")", "Join:  with the code " + g_online.code, "Join:  " + g_online.code};
+}
+Texts AddressTexts() {
+    if (g_typing == 1) return {"Address:  " + EntryText()};
+    if (Address().empty()) return {"Address:  none entered"};
+    return {"Address:  " + Address().substr(0, 24), Address().substr(0, 24)};
+}
+// (the other PC's name, how the two are connected and the time there and back: "direct, 31 ms". The time changes
+// every second, so each wording is also tried with three of the widest digits. What the row is stays as long as
+// it can: with a PC named as Windows names them, DESKTOP- and seven more, it reads "Player 2:  DESKTOP-M4W8QK2, 31 ms")
+Texts Linked(const std::string& label, const std::string& name, const std::string& link) {
+    size_t comma = link.rfind(", ");
+    if (comma == std::string::npos) return {label + name + " (" + link + ")", label + name, name};
+    std::string kind = link.substr(0, comma + 2), delay = link.substr(comma + 2);
+    size_t digits = size_t(std::count_if(delay.begin(), delay.end(), [](char c) { return c >= '0' && c <= '9'; }));
+    std::string most = std::string(std::max<size_t>(digits, 3), g_wide_digit) + " ms";
+    return {{label + name + " (" + kind + delay + ")", label + name + " (" + kind + most + ")"},
+            {label + name + ", " + delay, label + name + ", " + most},
+            {name + " (" + kind + delay + ")", name + " (" + kind + most + ")"},
+            {name + ", " + delay, name + ", " + most},
+            name};
+}
+Texts LinkTexts() {
+    if (game_net::Joined()) {
+        std::string name = Short(game_net::JoinName());
+        if (game_net::JoinPhase() < 2) return {"Calling " + name + "...", name};
+        return Linked("Host:  ", name, game_net::HostLink());
+    }
+    if (game_net::HostHasPlayer()) return Linked("Player 2:  ", Short(game_net::FriendName()), game_net::FriendLink());
+    if (game_net::HostCalling()) return {"Hosting:  a friend's game is calling"};
+    if (game_net::Hosting()) return {"Hosting:  nobody has joined yet"};
+    if (game_net::LastNote().rfind("Cannot host", 0) == 0) return {"Not hosting:  no network on this PC"};
+    return {"Hosting:  one moment"};
+}
+
+std::string CoopHelp() {
+    if (EndAsked()) return Friend("A friend") + " is playing in your game. Left or right once more ends the game for him.";
+    switch (CoopChoice()) {
+        case kSplit: return "Split screen: two players on this PC, side by side. Player 2 uses the second controller.";
+        case kOnline: return "Online: this PC hosts. Give a friend the invite code below, or join his game with his code. Nothing has to be set on a router.";
+    }
+    return "Off: one player. Split screen: two players on this PC. Online: two players over the internet, each on his own PC.";
+}
+std::string InviteHelp() {
+    if (game_net::Joined()) return kLeaveHelp;
+    if (game_net::HostHasPlayer()) return Friend("A friend") + " is playing in your game. The code stays as it is: if he drops out, he comes back with the same one.";
+    switch (game_meet::HostState()) {
+        case 2:
+            if (g_online.internet == 2)
+                return "Tell your friend this code (A copies it). With this PC's kind of internet connection, joining fails with some routers on his side.";
+            return "Tell your friend this code. He sets Co-op to Online, goes to Join and enters it. A copies the code. It is new each time the game is started.";
+        case 3: return game_meet::Note();
+    }
+    return "Asking the meeting point for a code. It takes a moment.";
+}
+std::string JoinHelp() {
+    if (g_typing == 2) return "Up and down change the letter or digit, left and right move. A joins, B cancels. A keyboard types the code, Ctrl+V pastes it, Enter joins.";
+    if (game_net::Joined()) return kLeaveHelp;
+    if (game_net::HostHasPlayer()) return FriendInHelp();
+    if (std::string note = JoinNote(); !note.empty()) return note;
+    return "Press A and enter the code your friend's game shows as its invite code. You play as Player 2 there, in his game and on his save.";
+}
+const char kNoHomeNetwork[] = "Without a code, for a friend on your own home network. This PC is not on one: join with the invite code instead.";
+std::string AddressHelp() {
+    if (g_typing == 1) return "Up and down change the digit, left and right move. A joins, B cancels. A keyboard types the numbers, Ctrl+V pastes an address, Enter joins.";
+    if (game_net::Joined()) return kLeaveHelp;
+    if (game_net::HostHasPlayer()) return FriendInHelp();
+    if (std::string note = JoinNote(); !note.empty()) return note;
+    // (this PC's own address, for the friend who enters it on the other PC; its port only when it is not the game's
+    // own. A PC without a router of its own has no such address: its own is the internet's, or one its provider
+    // shares out, and the game lets nobody in from there without the code.)
+    std::string mine = game_net::HomeAddress();
+    if (mine.empty() && !game_net::LocalAddress().empty()) return kNoHomeNetwork;
+    if (size_t colon = mine.rfind(':'); colon != std::string::npos && mine.substr(colon) == ":27025") mine.resize(colon);
+    return "Without a code, for a friend on your own home network: press A and enter his PC's address." + (mine.empty() ? std::string() : " This PC's is " + mine + ".");
+}
+std::string LinkHelp() {
+    if (game_net::Joined()) return kLeaveHelp;
+    if (game_net::HostHasPlayer()) return Friend("Your friend") + " plays as Player 2. He is in the game whenever a level is in play, and sees your pause menu and scenes.";
+    if (std::string note = game_net::LastNote(); note.rfind("Cannot host", 0) == 0) return note;
+    if (game_net::HostCalling()) return "A friend's game showed your invite code and the two games are finding each other. It takes a few seconds.";
+    if (game_net::Hosting()) {
+        if (g_online.internet == 3)
+            return game_net::HomeAddress().empty() ? "This PC hosts, but its game gets no answer from the internet. A firewall or a security program may be keeping it back."
+                                                   : "This PC hosts, but its game gets no answer from the internet: a friend can only join from your own network, by address.";
+        return "This PC hosts. A friend joins with the invite code above and comes in as Player 2 when a level is in play. Just play meanwhile.";
+    }
+    return "Starting to host.";
+}
+
+// ---- what the rows say -----------------------------------------------------------------------------------------
 
 std::string Value(int row) {
     const app::Settings& s = app::Get();
     char out[96];
     switch (row) {
         case kResolution: {
-            app::Mode m = s.width && s.height ? app::Mode{s.width, s.height} : app::Desktop();
-            std::snprintf(out, sizeof out, "%s%u x %u (%s)", s.width && s.height ? "" : "Desktop ", m.width, m.height,
-                          ShapeName(m.width, m.height).c_str());
+            bool desktop = !(s.width && s.height);
+            app::Mode m = desktop ? app::Desktop() : app::Mode{s.width, s.height};
+            // test aid: S2_TEST_DESKTOP=1920x1200 makes this row read as on such a desktop (the text only)
+            if (const char* test = std::getenv("S2_TEST_DESKTOP")) {
+                unsigned w = 0, h = 0;
+                if (std::sscanf(test, "%ux%u", &w, &h) == 2 && w && h) m = {w, h}, desktop = true;
+            }
+            std::snprintf(out, sizeof out, "%s%u x %u (%s)", desktop ? "Desktop " : "", m.width, m.height, ShapeName(m.width, m.height).c_str());
             return out;
         }
         case kWindow: return kWindowNames[std::min<uint32_t>(uint32_t(s.display_mode), 2)];
@@ -325,55 +943,93 @@ std::string Value(int row) {
             }
             return st == 2 ? "On (being made)" : "On";
         }
+        // (Player 2's own are a joined player's while one is in: coop.cpp P2Setting)
         case kLook1: return GameInverted() ? "Inverted" : "Normal";
-        case kLook: return game_coop::g_p2_invert ? "Inverted" : "Normal";
-        case kChar1: case kChar2: return CharacterName(row == kChar1 ? game_skins::g_p1_body : game_skins::g_p2_body);
+        case kLook: return game_coop::P2Setting(0) ? "Inverted" : "Normal";
+        case kChar1: return CharacterName(game_skins::g_p1_body);
+        case kChar2: return CharacterName(game_coop::P2Setting(3));
         case kSpeed:
-            std::snprintf(out, sizeof out, "%u%%", std::clamp<uint32_t>(game_coop::g_p2_speed, 40, 100));
+            std::snprintf(out, sizeof out, "%u%%", std::clamp<uint32_t>(game_coop::P2Setting(1), 40, 100));
+            return out;
+        case kVolume: case kVolume2:
+            std::snprintf(out, sizeof out, "%u%%", std::min<uint32_t>(row == kVolume ? game_coop::g_p2_volume : game_coop::P2Setting(2), 100));
             return out;
     }
     return "";
 }
 
-constexpr const char* kLabels[kRows] = {"Settings", "Resolution", "Window mode", "Picture shape", "Frame rate", "VSync", "HD textures", "Co-op", "Player 1 character", "Player 2 character", "Player 1 look", "Player 2 look", "Player 2 look speed", "HD sound"};
+constexpr const char* kLabels[kRows] = {"Settings", "Resolution", "Window mode", "Picture shape", "Frame rate", "VSync", "HD textures",
+                                        "Co-op", "Invite code", "Join", "Address", "Volume when joined", "Game",
+                                        "Player 1 character", "Player 2 character", "Player 1 look", "Player 2 look", "Player 2 look speed", "Player 2 volume",
+                                        "HD sound"};
 
-// What is on the page now: Player 2's own page, his three rows; otherwise the section's rows under the row that
-// chooses the section.
+// What is on the page now: Player 2's own page, his rows (his volume when he plays from another PC: in split screen
+// both players have one sound); otherwise the section's rows under the row that chooses the section.
 void MoveFocusTo(int focus);
 bool Visible(int row) {
-    if (SecondsPage()) return row == kChar2 || row == kLook || row == kSpeed;
+    if (SecondsPage()) return row == kChar2 || row == kLook || row == kSpeed || (row == kVolume2 && game_coop::RemoteIn());
     switch (row) {
         case kSection: return true;
         case kResolution: case kWindow: case kShape: case kRate: case kVsync: case kHd: return g_section == 0;
-        case kCoop: case kChar1: case kChar2: case kLook1: case kLook: case kSpeed: return g_section == 1;
-        case kHdSound: return g_section == 2;
+        case kCoop: return g_section == 1;
+        case kInvite: case kJoin: case kAddress: case kVolume: case kLink: return g_section == 1 && CoopChoice() == kOnline;
+        case kChar1: case kChar2: case kLook1: case kLook: case kSpeed: return g_section == 2;
+        case kHdSound: return g_section == 3;
     }
     return false;
 }
 bool Focusable(int) { return true; }
 
-std::string RowText(int row, bool focused) {
+// a row's wordings, the longest first (the last is what is shown when none fits in the row's one line)
+Texts RowTexts(int row, bool focused) {
+    switch (row) {  // (the rows of online play say what is, each in its own words)
+        case kInvite: return InviteTexts();
+        case kJoin: return JoinTexts();
+        case kAddress: return AddressTexts();
+        case kLink: return LinkTexts();
+    }
     std::string v = Value(row);
-    if (row == kSection) return focused ? "<  " + v + " settings  >" : v + " settings";
-    return std::string(kLabels[row]) + (focused ? ":  < " : ":  ") + v + (focused ? " >" : "");
+    if (row == kSection) return {focused ? "<  " + v + " settings  >" : v + " settings"};
+    auto labelled = [&](const std::string& value) { return std::string(kLabels[row]) + (focused ? ":  < " : ":  ") + value + (focused ? " >" : ""); };
+    Texts texts{labelled(v)};
+    // (the desktop's size with a shape of five characters, "Desktop 1920 x 1200 (16:10)", is four units too wide
+    // for the row once it is selected, and the row lost its first half: without the shape then)
+    if (size_t shape = v.rfind(" ("); row == kResolution && shape != std::string::npos) texts.push_back(labelled(v.substr(0, shape)));
+    texts.push_back(focused ? "< " + v + " >" : v);
+    return texts;
 }
 
 // What the page's instructions say while a co-op row is in focus (empty: the game's own words about the slider).
 // The box holds five lines of about thirty characters.
 std::string Help() {
     int row = g_page.focus - 1;
+    if (row == kVolume2)
+        return SecondsPage() ? "Your volume, Player 2: how loud the host's game is on your own PC. Your own setting: your PC keeps it."
+                             : "How loud the game is on Player 2's own PC. It only changes Player 2.";
     if (SecondsPage() && row != kChar2 && row != kLook && row != kSpeed)
         return "Player 2's own settings. Go down to choose your character and how you look around. Nothing here changes Player 1.";
+    // (a joined player's own settings, while he is in: what is changed here goes to his PC, which keeps it. On the
+    // page he opened himself the words speak to him: until 2026-12-23 they told him of "your friend's own setting")
+    const bool friends = game_coop::RemoteIn();
+    if (SecondsPage() && friends && row == kLook) return "Your up and down, Player 2: Inverted turns your right stick round. Your own setting: your PC keeps it.";
+    if (SecondsPage() && friends && row == kSpeed) return "How fast you turn, Player 2, as a share of the game's own look speed. Your own setting: your PC keeps it.";
     switch (row) {
+        case kCoop: return CoopHelp();
+        case kInvite: return InviteHelp();
+        case kJoin: return JoinHelp();
+        case kAddress: return AddressHelp();
+        case kVolume: return "How loud the host's game is on this PC while you are in it. Your own setting, kept on this PC.";
+        case kLink: return LinkHelp();
         case kShape:
             return game_coop::g_mode_setting == 1 ? "The picture's shape. Split screen is on: the picture fills the whole screen whatever is chosen here."
                                                   : "The picture's shape. Automatic is the screen's own; another leaves bars at the sides or above and below.";
         case kSection:
-            if (g_section == 2) return "Sound: HD sound. Left or right goes to the other settings.";
-            return g_section ? "Co-op: two players on this PC. Left or right goes to the other settings."
-                             : "Display: resolution, window, picture shape and frame rate. Left or right goes to the other settings.";
-        case kCoop:
-            return "Split screen: two players on this PC, side by side. Player 2 uses the second controller.";
+            switch (g_section) {
+                case 1: return "Co-op: two players, on this PC or online with a friend. Left or right goes to the other settings.";
+                case 2: return "Players: each player's character and how he looks around. Left or right goes to the other settings.";
+                case 3: return "Sound: HD sound. Left or right goes to the other settings.";
+            }
+            return "Display: resolution, window, picture shape and frame rate. Left or right goes to the other settings.";
         case kHd: {
             HdState hd = ReadHd();
             const app::Settings& s = app::Get();
@@ -408,17 +1064,38 @@ std::string Help() {
             return text;
         }
         case kLook1: return "Player 1's up and down: Inverted turns the right stick round. It is the game's Invert Pitch Axis.";
-        case kLook: return "Player 2's up and down: Inverted turns his right stick round. It only changes Player 2.";
-        case kSpeed: return "How fast Player 2 turns, as a share of the game's own look speed. It only changes Player 2.";
+        case kLook:
+            return friends ? "Player 2's up and down, your friend's own setting: Inverted turns his right stick round. His PC keeps a change made here."
+                           : "Player 2's up and down: Inverted turns his right stick round. It only changes Player 2.";
+        case kSpeed:
+            return friends ? "How fast Player 2 turns, as a share of the game's own look speed. Your friend's own setting: his PC keeps a change made here."
+                           : "How fast Player 2 turns, as a share of the game's own look speed. It only changes Player 2.";
     }
     return "";
 }
 
-// one step left or right through a row's values; the change is applied and saved
-void Step(int row, int dir) {
+// one step left or right through a row's values (`accept`: A or START was pressed, which is a step to the right
+// where a row has values, and the row's own doing where it has one); the change is applied and saved
+void Step(int row, int dir, bool accept) {
     app::Settings& s = app::Get();
     auto wrap = [dir](int i, int n) { return (i + dir + n) % n; };
+    bool save = true;  // (false: what was changed is a joined player's own, not this PC's)
     switch (row) {
+        case kInvite:
+            if (accept && !game_net::Joined() && game_meet::HostState() == 2) {
+#ifdef _WIN32
+                Copy(game_meet::HostCode());
+#endif
+                g_online.copied = Clock::now();
+            }
+            return;
+        case kJoin:
+            if (accept && !game_net::Joined() && !game_net::HostHasPlayer()) CodeStart();
+            return;
+        case kAddress:
+            if (accept && !game_net::Joined() && !game_net::HostHasPlayer()) EntryStart();
+            return;
+        case kLink: return;  // (a line that says how things are)
         case kResolution: {
             const std::vector<Size>& sizes = Sizes();
             int n = int(sizes.size()), cur = 0;
@@ -448,28 +1125,151 @@ void Step(int row, int dir) {
             if (now && !ReadHd().whole) gpu::texturedumper::StartHdMaker();
             break;
         }
-        case kCoop: SetCoop((CoopChoice() + dir + kCoops) % kCoops); break;
+        case kCoop:
+            // A friend is in this PC's game and moving the row ends it for him: asked once more first (the row is
+            // one press away from the page's way in, and he would have to join again).
+            if (CoopChoice() == kOnline && game_net::HostHasPlayer() && !EndAsked()) {
+                g_online.end_asked = Clock::now();
+                LOGI("menu: the Co-op row was moved while a friend is in: once more ends his game");
+                return;
+            }
+            g_online.end_asked = {};
+            SetCoop((CoopChoice() + dir + kCoops) % kCoops);
+            break;
         case kSection: g_section = (g_section + dir + kSections) % kSections; break;
         case kHdSound:
             game_hdsound::g_setting = game_hdsound::g_setting ? 0 : 1;
             game_hdsound::Apply();  // on and not made: the maker starts
             break;
         case kLook1: SetGameInverted(!GameInverted()); break;
-        case kLook: game_coop::g_p2_invert = game_coop::g_p2_invert ? 0 : 1; break;
+        case kLook: save = game_coop::SetP2Setting(0, game_coop::P2Setting(0) ? 0 : 1); break;
         case kChar1: game_skins::g_p1_body = NextCharacter(game_skins::g_p1_body, dir); break;
-        case kChar2: game_skins::g_p2_body = NextCharacter(game_skins::g_p2_body, dir); break;
+        case kChar2: save = game_coop::SetP2Setting(3, NextCharacter(game_coop::P2Setting(3), dir)); break;
         case kSpeed: {
-            int percent = int(std::clamp<uint32_t>(game_coop::g_p2_speed, 40, 100)) + dir * 10;
-            game_coop::g_p2_speed = uint32_t(percent > 100 ? 40 : percent < 40 ? 100 : percent);
+            int percent = int(std::clamp<uint32_t>(game_coop::P2Setting(1), 40, 100)) + dir * 10;
+            save = game_coop::SetP2Setting(1, uint32_t(percent > 100 ? 40 : percent < 40 ? 100 : percent));
             break;
         }
+        case kVolume:
+            game_coop::g_p2_volume = uint32_t(std::clamp(int(std::min<uint32_t>(game_coop::g_p2_volume, 100)) + dir * 10, 0, 100));
+            break;
+        case kVolume2:
+            save = game_coop::SetP2Setting(2, uint32_t(std::clamp(int(std::min<uint32_t>(game_coop::P2Setting(2), 100)) + dir * 10, 0, 100)));
+            break;
     }
-    app::Save();
-    LOGI("menu: %s is now %s", kLabels[row], Value(row).c_str());
+    if (save) app::Save();
+    LOGI("menu: %s is now %s%s", kLabels[row], Value(row).c_str(), save ? "" : " (the joined player's own)");
 }
 
 
 // ---- the page ---------------------------------------------------------------------------------------------------
+
+// How the game lays a string out in a text box (0x140010 and the line breaker's 0x1D5770 and 0x1D5A80, from the
+// game's code; none of it is what one would guess):
+//  - the lines are not broken at the box's width but at a share of it that the game picks for each string: of 75,
+//    80, 70, 85, 65, 90, 60 and 95 per cent, in this order, the first at which the whole string is one line, or
+//    at which it makes no more lines than the widget may have and its last line would be half full or more (the
+//    others taken five per cent narrower); failing all, the one with the fullest last line. So a string is one
+//    line only while it is narrower than 90 per cent of its box, and a string just over that is not broken near
+//    its end but where the game likes it;
+//  - the last line the widget may have is as wide as the box, and what is over is left out;
+//  - a word that is wider than a line ends the breaking: the rest of the string stays one line, cut off by the box;
+//  - the lines stand on the box's lower margin, and the box cuts off what is above it: of a row's two lines the
+//    upper one is gone (a row with a friend's PC name and the delay showed "ms)" and nothing else).
+// So nothing here reckons: the page lays a string out with the game's own code in a widget that is never shown
+// (the probe: the rows' and the instructions' template, the box's width and as many lines as that widget may
+// have) and reads the result, and each widget's own layout of what it shows is read back and said in the record.
+struct Fit {
+    int lines = 0;       // how many lines (0: it cannot be told now)
+    bool whole = true;   // all of the string is in them: nothing left out after the last line the widget may have
+    float widest = 0;    // the widest line, in the page's units
+    std::string broken;  // the lines as they are, " / " between them
+    bool In(int most, float width) const { return lines >= 1 && lines <= most && whole && widest <= width; }
+};
+// what a text widget's last layout made of its string
+Fit Laid(uint32_t widget) {
+    Fit fit;
+    fit.lines = int(kernel::R32(widget + kLines));
+    uint32_t copy = kernel::R32(widget + kCopy), starts = kernel::R32(widget + kStarts), string = kernel::R32(widget + kString);
+    if (fit.lines < 1 || fit.lines > 64 || !copy || !starts || !string) return fit;
+    fit.widest = ReadF(widget + kWidest) * ReadF(widget + kScaleX);
+    uint32_t length = 0;  // (the string itself is whole; the breaks are zeros written into the widget's copy of it)
+    while (length < 2000 && kernel::R16(string + length * 2)) length++;
+    uint32_t end = 0;
+    for (int l = 0; l < fit.lines; l++) {
+        uint32_t at = kernel::R32(starts + l * 4);
+        if (at < copy || at > copy + length * 2) return fit;
+        uint32_t i = (at - copy) / 2;
+        if (l) fit.broken += " / ";
+        for (; i < length && kernel::R16(copy + i * 2); i++) {
+            uint16_t c = kernel::R16(copy + i * 2);
+            fit.broken += c >= 32 && c < 127 ? char(c) : '?';
+        }
+        end = i;
+    }
+    fit.whole = end >= length;
+    return fit;
+}
+Fit Lay(X86Context& ctx, const std::string& text, float width, uint32_t most) {
+    Fit fit;
+    uint32_t probe = g_page.probe;
+    if (text.empty()) {
+        fit.lines = 1;
+        return fit;
+    }
+    if (!probe || !most || most > 64) return fit;
+    if (g_page.probe_most != most) {
+        ThisCall(ctx, kSetLinesMost, probe, {most});
+        g_page.probe_most = most;
+    }
+    WriteF(probe + kW, width);
+    SetText(ctx, probe, text);
+    if (!ThisCall(ctx, kLayout, probe, {})) return fit;
+    return Laid(probe);
+}
+Fit LayRow(X86Context& ctx, const std::string& text) { return Lay(ctx, text, g_page.row_width, g_page.row_most); }
+Fit LayWords(X86Context& ctx, const std::string& text) { return Lay(ctx, text, g_page.words ? ReadF(g_page.words + kW) : 0, g_page.words_most); }
+// (a row: one line, and no wider than the game itself lets a line be, nine tenths of the box. A line with a word
+// too long to break can be wider, and then it reaches the picture beside the rows)
+bool RowFits(const Fit& fit) { return fit.In(1, g_page.row_width * 0.9f); }
+bool WordsFit(const Fit& fit) { return fit.In(g_page.words_lines, g_page.words ? ReadF(g_page.words + kW) : 0); }
+// test aid: S2_TEST_MENU_FIT=<file> lays out every text of that file when the page is built (one a line: "R text"
+// a row's, "H text" the instructions'; before it "x " for one that is meant not to fit, "? " for one of several
+// wordings, said and not counted), and the record says what the game makes of each
+// (scripts\online\menu_texts.txt, tools\menufit.sh)
+void FitCheck(X86Context& ctx) {
+    const char* file = std::getenv("S2_TEST_MENU_FIT");
+    if (!file || !g_page.probe || !g_page.words) return;
+    std::FILE* f = std::fopen(file, "rb");
+    if (!f) {
+        LOGW("menu: fit check: %s cannot be read", file);
+        return;
+    }
+    char line[512];
+    int texts = 0, long_rows = 0, long_words = 0, wrong = 0;
+    while (std::fgets(line, sizeof line, f)) {
+        std::string text = line;
+        while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+        bool meant = text.rfind("x ", 0) == 0, either = text.rfind("? ", 0) == 0;
+        if (meant || either) text.erase(0, 2);
+        bool row = text.rfind("R ", 0) == 0;
+        if (text.size() < 3 || (!row && text.rfind("H ", 0) != 0)) continue;
+        text.erase(0, 2);
+        float all = Lay(ctx, text, 20000.0f, 1).widest;  // (the whole string as one line, in a box that is wide enough for anything)
+        Fit fit = row ? LayRow(ctx, text) : LayWords(ctx, text);
+        bool fits = row ? RowFits(fit) : WordsFit(fit);
+        texts++, long_rows += row && !fits && !meant && !either, long_words += !row && !fits && !meant && !either, wrong += meant && fits;
+        LOGI("menu: fit check: %s, %d line%s, %.0f wide (%.0f in all)%s%s: \"%s\"", row ? "row" : "words", fit.lines, fit.lines == 1 ? "" : "s", fit.widest, all,
+             fit.whole ? "" : ", THE END IS LEFT OUT",
+             fits ? (meant ? " (MEANT TO BE TOO LONG, AND IS NOT)" : either ? " (fits)" : "")
+                  : meant ? " (too long, as it is meant to be)" : either ? " (does not fit: a shorter wording is shown)" : " (TOO LONG)",
+             fit.broken.c_str());
+    }
+    std::fclose(f);
+    LOGI("menu: fit check: %d texts, %d rows and %d instructions too long, %d meant to be too long that are not (a row: one line of a box %.0f wide; the "
+         "instructions: %d lines of a box %.0f wide)",
+         texts, long_rows, long_words, wrong, g_page.row_width, g_page.words_lines, ReadF(g_page.words + kW));
+}
 
 // The widgets follow the state: focus, what each row says, and what the instructions say. Called on every input
 // and once a frame; nothing is touched that already says the right thing.
@@ -485,6 +1285,9 @@ void Refresh(X86Context& ctx) {
         if (seconds && (g_page.focus == 0 || !Visible(g_page.focus - 1))) MoveFocusTo(kChar2 + 1);
         else if (!seconds && g_page.focus > 0 && !Visible(g_page.focus - 1)) MoveFocusTo(0);
     }
+    if (OnlineRows()) OnlineRead();
+    // (a row can go from under the focus: Player 2's volume when the joined player leaves while his page is up)
+    if (g_page.focus > 0 && !Visible(g_page.focus - 1)) MoveFocusTo(seconds ? kChar2 + 1 : kSection + 1);
     std::string title = seconds ? "PLAYER 2 SETTINGS" : "DISPLAY AND CO-OP";
     if (g_page.title && title != g_page.title_text) {
         SetText(ctx, g_page.title, title);
@@ -505,14 +1308,103 @@ void Refresh(X86Context& ctx) {
             if (std::fabs(y - g_page.row_y[r]) > 0.01f) WriteF(g_page.rows[r] + kY, y), g_page.row_y[r] = y;
         }
         state(g_page.rows[r], !visible ? kHidden : focused ? kHighlighted : kIdle);
-        std::string text = visible ? RowText(r, focused) : std::string();
-        if (text != g_page.shown[r]) {
-            SetText(ctx, g_page.rows[r], text);
-            g_page.shown[r] = text;
+        // The witness: what the row's own widget made of what it says (the game lays it out when it draws it; a
+        // new text takes the old layout away, 0x13F610, so a layout that is there is of the text the row has).
+        // Not before the row has a text of this page: a row that was never shown still holds the template's
+        // own words, four lines of them.
+        if (visible && !g_page.row_seen[r] && !g_page.shown[r].empty() && kernel::R32(g_page.rows[r] + kLines)) {
+            g_page.row_seen[r] = true;
+            Fit drawn = Laid(g_page.rows[r]);
+            if (!RowFits(drawn))
+                LOGW("menu: the row \"%s\" is NOT in one line: the game draws it as %d lines, %.0f wide%s: \"%s\"", kLabels[r], drawn.lines, drawn.widest,
+                     drawn.whole ? "" : ", the end left out", drawn.broken.c_str());
         }
+        // (of the row's wordings the first that the game's own layout leaves in one line)
+        Texts texts = visible ? RowTexts(r, focused) : Texts{Wording(std::string())};
+        if (texts.front().text == g_page.asked[r]) continue;
+        g_page.asked[r] = texts.front().text;
+        // (each wording as it is, and with one blank after its colon instead of two: that is a few units narrower,
+        // and it steps off the widths at which the game breaks a line that would fit)
+        auto tight = [](std::string s) {
+            if (size_t at = s.find(":  "); at != std::string::npos) s.erase(at + 1, 1);
+            return s;
+        };
+        std::string text;
+        size_t k = 0;
+        Fit fit;
+        // test aid: S2_TEST_MENU_ASBEFORE=1 shows every text in its first wording whether it fits or not, as the
+        // page did before it asked the game's layout (the twin of a test of this)
+        static const bool as_before = std::getenv("S2_TEST_MENU_ASBEFORE") != nullptr;
+        if (as_before) texts.erase(texts.begin() + 1, texts.end()), texts[0].widest.clear();
+        for (bool found = false; k < texts.size() && !found; k += !found) {
+            for (int narrow = 0; narrow < (as_before ? 1 : 2) && !found; narrow++) {
+                text = narrow ? tight(texts[k].text) : texts[k].text;
+                if (narrow && text == texts[k].text) break;
+                fit = LayRow(ctx, text);
+                if (!RowFits(fit)) continue;
+                std::string most = narrow ? tight(texts[k].widest) : texts[k].widest;
+                found = most.empty() || most == text || RowFits(LayRow(ctx, most));
+            }
+        }
+        if (k == texts.size()) {  // nothing fits: the shortest wording, and the record says so (below)
+            k = texts.size() - 1;
+            text = texts[k].text;
+            fit = LayRow(ctx, text);
+        }
+        if (text == g_page.shown[r]) continue;
+        SetText(ctx, g_page.rows[r], text);
+        g_page.shown[r] = text;
+        g_page.row_seen[r] = false;
+        if (!visible) continue;
+        // (the record has every row as it reads; of the row with the delay every new wording, and a new number
+        // in the same wording at most once in five seconds)
+        static Clock::time_point link_said{};
+        static std::string link_wording;
+        Clock::time_point now = Clock::now();
+        std::string wording = text;
+        for (char& c : wording)
+            if (c >= '0' && c <= '9') c = '#';
+        if (r != kLink || wording != link_wording || now - link_said >= std::chrono::seconds(5)) {
+            if (r == kLink) link_said = now, link_wording = wording;
+            LOGI("menu: the row \"%s\" now reads \"%s\" (%.0f wide)%s", kLabels[r], text.c_str(), fit.widest,
+                 k ? " (a shorter wording: the longer one does not fit in one line)" : text != texts[k].text ? " (one blank after the colon: with two it does not fit)" : "");
+        }
+        if (!RowFits(fit)) LOGW("menu: the row \"%s\" does not fit in its line (%d lines, %.0f wide): \"%s\"", kLabels[r], fit.lines, fit.widest, fit.broken.c_str());
+    }
+    if (!g_page.words) return;
+    // (the witness for the instructions, as for the rows)
+    if (!g_page.words_seen && !g_page.help.empty() && kernel::R32(g_page.words + kLines)) {
+        g_page.words_seen = true;
+        Fit drawn = Laid(g_page.words);
+        if (!WordsFit(drawn))
+            LOGW("menu: the page's words do NOT fit their box: the game draws them as %d lines, %.0f wide%s: \"%s\"", drawn.lines, drawn.widest,
+                 drawn.whole ? "" : ", the end left out", drawn.broken.c_str());
+        else LOGI("menu: the page's words are drawn as %d line%s: \"%s\"", drawn.lines, drawn.lines == 1 ? "" : "s", drawn.broken.c_str());
     }
     std::string help = Help();
-    if (help == g_page.help || !g_page.words) return;
+    if (help != g_page.help_asked) {
+        g_page.help_asked = help;
+        if (!help.empty()) {
+            Fit fit = LayWords(ctx, help);
+            static const bool as_before = std::getenv("S2_TEST_MENU_ASBEFORE") != nullptr;
+            if (!WordsFit(fit) && !as_before) {  // more than the box shows: once more without the friend's PC's name
+                g_no_name = true;
+                std::string plain = Help();
+                g_no_name = false;
+                if (plain != help) {
+                    Fit other = LayWords(ctx, plain);
+                    if (WordsFit(other) || other.lines < fit.lines) help = plain, fit = other;
+                }
+            }
+            LOGI("menu: the page's words now read \"%s\" (%d lines)", help.c_str(), fit.lines);
+            if (!WordsFit(fit))
+                LOGW("menu: the page's words do not fit their box (%d lines of %d, %.0f wide%s): \"%s\"", fit.lines, g_page.words_lines, fit.widest,
+                     fit.whole ? "" : ", the end left out", fit.broken.c_str());
+        }
+        g_page.help_next = help;
+    }
+    help = g_page.help_next;
+    if (help == g_page.help) return;
     uint32_t words = g_page.words;
     if (g_page.help.empty()) {  // the game's own words are up: what they are, to put them back later
         g_page.words_id = kernel::R32(words + kTextId);
@@ -525,6 +1417,7 @@ void Refresh(X86Context& ctx) {
     else if (g_page.words_id) ThisCall(ctx, kSetTextId, words, {g_page.words_id});
     else SetWide(ctx, words, g_page.words_own.data(), g_page.words_own.size());
     g_page.help = help;
+    g_page.words_seen = false;
 }
 
 void MoveFocus(int dir) {
@@ -536,13 +1429,49 @@ void MoveFocus(int dir) {
     g_page.focus = f;
 }
 
-// once a frame while the page is up (a setting can change elsewhere: the game's own Invert Pitch Axis)
-void Tick(X86Context& ctx) { Refresh(ctx); }
+// once a frame while the page is up (a setting can change elsewhere: the game's own Invert Pitch Axis; the rows of
+// online play change by themselves)
+void Tick(X86Context& ctx) {
+    if (g_after_entry > 0) g_after_entry--;
+    // a code or an address can be entered while its row is in focus, this PC has joined nobody and nobody has
+    // joined it; the invite code can be copied while its row is in focus
+    bool free = OnlineRows() && !game_net::Joined() && !game_net::HostHasPlayer();
+    int row = !OnlineRows() ? -1 : g_page.focus == kInvite + 1 ? kInvite : free && g_page.focus == kJoin + 1 ? kJoin : free && g_page.focus == kAddress + 1 ? kAddress : -1;
+    if (g_typing == 1 && row != kAddress) EntryEnd(false);  // (a friend came into this PC's game meanwhile)
+    if (g_typing == 2 && row != kJoin) CodeEnd(false);
+#ifdef _WIN32
+    Keys(row);
+#endif
+    Refresh(ctx);
+}
+
+// B on a screen. The menu manager ([0x391D64], once a frame 0x13E080) does not send B to the screen: it asks the
+// screen in front whether B closes it (the screen's method +0x30; 0x14E980, "yes", for this page and most others),
+// then asks its controller whether 0x421 was pressed (0x1A09C0 through its user object at +0x68) and closes the
+// screen itself. While a host's address is entered, B gives the entry up and the page stays.
+bool BackCloses(X86Context& ctx) {
+    if (g_typing) {
+        uint32_t manager = kernel::R32(0x391D64);
+        if (manager && ThisCall(ctx, 0x1A09C0, kernel::R32(0x384BC8), {manager + 0x68, kBack, 1})) {
+            if (g_typing == 2) CodeEnd(false);
+            else EntryEnd(false);
+        }
+        return false;
+    }
+    return g_after_entry == 0;
+}
 
 
 bool g_open_coop = false;  // the page being made is the main menu's "Co-op": it opens at the Co-op section
 void Build(X86Context& ctx, uint32_t screen) {
     g_page = {};
+    g_typing = 0;
+    g_after_entry = 0;
+    {   // (the friend's code entered last stays for the next time the page is opened)
+        std::string code = g_online.code;
+        g_online = {};
+        g_online.code = code;
+    }
     uint32_t children = kernel::R32(screen + kChildren), count = kernel::R32(screen + kCount);
     uint32_t slider = kernel::R32(screen + kSlider);
     // the page's own texts: the title is the highest, the button line the lowest, the instructions lie between
@@ -593,7 +1522,7 @@ void Build(X86Context& ctx, uint32_t screen) {
     float caption_top = slider_y + kSliderDrawnTop - kCaptionGap - kGlyphHeight - kGlyphTop;
     float top = slider_y + kSliderDrawnBottom + kRowsGap - kGlyphTop;
     float step = kStep;
-    constexpr int kMostLines = 7;  // the section row and the six rows of the longer section (Display)
+    constexpr int kMostLines = 7;  // the section row and the six rows of the longest sections (Display; Co-op while it is Online)
     float last_bottom = top + step * (kMostLines - 1) + kGlyphTop + kGlyphHeight;
     if (last_bottom > ReadF(prompt + kY)) {
         LOGW("menu: no room for the display rows (%.0f to %.0f)", top, ReadF(prompt + kY));
@@ -622,6 +1551,30 @@ void Build(X86Context& ctx, uint32_t screen) {
         g_page.row_y[r] = top - margin_top;
         if (!g_page.rows[r]) return;
     }
+    // (the widget that is never shown, and what the rows' and the instructions' boxes hold: Lay)
+    g_page.probe = line(top);
+    g_page.row_width = w;
+    g_page.row_most = kernel::R32(g_page.rows[0] + kLinesMost);
+    g_page.words_most = kernel::R32(words + kLinesMost);
+    g_page.words_lines = std::clamp(int((ReadF(words + kH) - margin_top - margin_bottom) / 16.5f + 0.25f), 1, int(std::max<uint32_t>(g_page.words_most, 1)));
+    if (g_page.probe) {
+        Method(ctx, g_page.probe, kSetState, {kHidden});
+        g_page.probe_most = kernel::R32(g_page.probe + kLinesMost);
+        Fit one = Lay(ctx, "Brightness", w, g_page.row_most);
+        float digit_width = 0;
+        for (char c = '0'; c <= '9'; c++)
+            if (float width = Lay(ctx, std::string(10, c), 20000.0f, 1).widest; width > digit_width) digit_width = width, g_wide_digit = c;
+        uint32_t p_left = Property(ctx, tmpl, 0x20), p_right = Property(ctx, tmpl, 0x21), p_across = Property(ctx, tmpl, 0x18),
+                 p_down = Property(ctx, tmpl, 0x19);
+        float unit_x = ReadF(0x391D78) * ReadF(0x3384D4);
+        LOGI("menu: the page's text boxes: a row %.0f x %.0f, at most %u lines; the instructions %.0f x %.0f, at most %u lines, %d shown; margins left %.1f "
+             "right %.1f top %.1f bottom %.1f; alignment %u across, %u down; a line is %.1f high, scale %.2f x %.2f; \"Brightness\" is %.0f wide; the widest digit "
+             "is %c (%.1f)",
+             w, margin_top + kLine + margin_bottom, g_page.row_most, ReadF(words + kW), ReadF(words + kH), g_page.words_most, g_page.words_lines,
+             p_left ? ReadF(p_left) * unit_x : 0, p_right ? ReadF(p_right) * unit_x : 0, margin_top, margin_bottom, p_across ? kernel::R32(p_across) : 99,
+             p_down ? kernel::R32(p_down) : 99, one.lines ? ReadF(g_page.probe + kTall) * ReadF(g_page.probe + kScaleY) / float(one.lines) : 0,
+             ReadF(g_page.probe + kScaleX), ReadF(g_page.probe + kScaleY), one.widest, g_wide_digit, digit_width / 10);
+    }
     g_page.slot_top = top, g_page.slot_step = step, g_page.margin = margin_top;
     g_page.title = title;
     g_page.prompt = prompt;
@@ -637,6 +1590,7 @@ void Build(X86Context& ctx, uint32_t screen) {
     SetText(ctx, title, "DISPLAY AND CO-OP");  // (the title font's P is drawn with a straight right side)
     g_page.title_text = "DISPLAY AND CO-OP";
     if (g_open_coop && !SecondsPage()) MoveFocusTo(kCoop + 1);  // (Player 2's page: his rows, Refresh)
+    FitCheck(ctx);
     Refresh(ctx);
     LOGI("menu: Display and Co-op page built, rows from %.0f, %.1f apart (text margins %.1f and %.1f), %zu resolutions", top, step,
          margin_top, margin_bottom, Sizes().size());
@@ -674,6 +1628,7 @@ void NoteFrontEnd() {
 std::vector<uint32_t> g_p1_only;  // the pause screen's items that are Player 1's alone
 std::atomic<bool> g_p1_item{false};
 bool PauseItemP1Only() { return g_p1_item.load(); }
+bool Typing() { return g_typing.load() != 0; }  // a code or an address is being entered on the page (pad.cpp: the keyboard's letters are no buttons meanwhile)
 
 // The pause screen's title says who paused, in co-op: "PLAYER 2 PAUSED" where the game writes "PAUSE". The title is
 // one of the screen's own text widgets (the newest screen of the menu manager [0x391D64]; screens at +0x50, count
@@ -695,9 +1650,8 @@ void TraceTop() {
     int named = 0;
     for (uint32_t i = 0; widgets && i < n && i < 64 && (trace || named < 3); i++) {
         uint32_t w = kernel::R32(widgets + i * 4);
-        if (!w || !mem::Spans(w, kTextId + 4)) continue;
-        uint32_t at = kernel::R32(w + kString), size = kernel::R32(w + kStringSize);
-        if (!at || size < 2 || size > 64 || !mem::IsCommitted(at) || !mem::IsCommitted(at + size * 2)) continue;
+        uint32_t size = 0, at = WordsOf(w, size);
+        if (!at) continue;
         std::string text;
         for (uint32_t k = 0; k + 1 < size; k++) {
             uint16_t c = kernel::R16(at + k * 2);
@@ -738,24 +1692,62 @@ void KeepInvert() {
     }
 }
 
-void PauseTitle(X86Context& ctx, int pauser) {
+void PauseTitle(X86Context& ctx, int pauser, bool menu_up) {
     TraceTop();
     NoteFrontEnd();
     KeepInvert();
     static uint32_t titled = 0;  // the widget that was changed
     static int shown = 0;
+    static const uint32_t grey = std::getenv("S2_MENU_GREY") ? uint32_t(std::atoi(std::getenv("S2_MENU_GREY"))) : 3;
+    static std::vector<uint32_t> greyed;  // the entries greyed here for Player 2
+    // Player 2's pause menu becomes Player 1's while it is up (coop.cpp: Player 2 left the game, his controller is
+    // gone, or nothing comes from his PC): the entries greyed for Player 2 are Player 1's to choose again, and the
+    // title says whose menu it is. Only widgets that are still on one of the menu manager's screens are touched.
+    auto on_a_screen = [](uint32_t widget) {
+        uint32_t manager = kernel::R32(0x391D64);
+        uint32_t screens = manager ? kernel::R32(manager + kChildren) : 0, count = manager ? kernel::R32(manager + kCount) : 0;
+        if (!screens || !count || count > 64) return false;
+        for (uint32_t n = 0; n < count; n++) {
+            uint32_t screen = kernel::R32(screens + n * 4);
+            if (!screen || !mem::Spans(screen, kCount + 4)) continue;
+            uint32_t widgets = kernel::R32(screen + kChildren), widget_count = kernel::R32(screen + kCount);
+            if (!widgets || widget_count > 64) continue;
+            for (uint32_t i = 0; i < widget_count; i++)
+                if (kernel::R32(widgets + i * 4) == widget) return true;
+        }
+        return false;
+    };
+    auto give_back = [&](const char* title) {
+        int back = 0;
+        for (uint32_t widget : greyed)
+            if (on_a_screen(widget) && mem::Spans(widget, kState + 4) && kernel::R32(widget + kState) == grey) Method(ctx, widget, kSetState, {kIdle}), back++;
+        greyed.clear();
+        g_p1_item = false;
+        bool there = titled && on_a_screen(titled);
+        if (there) SetText(ctx, titled, title);
+        LOGR("menu: Player 2's pause menu is Player 1's now: %d entries are his to choose again, the title %s \"%s\"", back, there ? "says" : "is gone with its screen, it would say", title);
+    };
     if (!pauser) {
+        // (Player 2 is out of the game and the menu is still up: one player's menu, with the game's own title)
+        // (menu_up: the game's time is still stopped by its pause menu; a menu that is closing keeps its words)
+        if (menu_up && shown == 2 && titled && on_a_screen(titled)) give_back("PAUSE");
+        else if (menu_up && shown == 1 && titled && on_a_screen(titled)) SetText(ctx, titled, "PAUSE"), LOGI("menu: the pause screen's title is the game's own again (one player)");
         titled = 0, shown = 0;  // (the screen is gone with its widgets; the next pause makes new ones)
         g_p1_only.clear();
+        greyed.clear();
         g_p1_item = false;
         return;
     }
+    if (pauser == 1 && shown == 2) give_back("P1 PAUSED"), shown = 1;
     // Player 2's pause: Save Game, Load Game and Quit Game are Player 1's (decided 2026-11-25). They are shown
     // greyed (the widget's state S2_MENU_GREY, 3 unless named) and A does nothing on them (pad.cpp asks
     // PauseItemP1Only; the item in focus is the highlighted one).
     if (pauser == 2 && shown == pauser) {
-        static const uint32_t grey = std::getenv("S2_MENU_GREY") ? uint32_t(std::atoi(std::getenv("S2_MENU_GREY"))) : 3;
         bool on_one = false;
+        auto to_grey = [&](uint32_t widget) {
+            Method(ctx, widget, kSetState, {grey});
+            if (std::find(greyed.begin(), greyed.end(), widget) == greyed.end()) greyed.push_back(widget);
+        };
         // The Options list (the screen with the method table 0x3417D8, its entries the odd widgets from 5 on, as in
         // the pause screen): for Player 2 only "Display and Co-op" can be chosen, which is his settings page then.
         // The others are the host's game's settings (sound, controls, subtitles): greyed, and A does nothing on one
@@ -768,13 +1760,13 @@ void PauseTitle(X86Context& ctx, int pauser) {
                 uint32_t widgets = kernel::R32(top + kChildren), wn = kernel::R32(top + kCount);
                 for (uint32_t i = 5; widgets && i < wn && i < 64; i += 2) {
                     uint32_t widget = kernel::R32(widgets + i * 4);
-                    if (!widget || !mem::Spans(widget, kTextId + 4)) continue;
-                    uint32_t at = kernel::R32(widget + kString), size = kernel::R32(widget + kStringSize);
-                    bool mine = at && size == 18 && mem::Spans(at, 36) && kernel::R16(at) == 'D' && kernel::R16(at + 2 * 12) == 'C';  // "Display and Co-op"
+                    if (!widget || !mem::Spans(widget, kStringSize + 3)) continue;
+                    uint32_t size = 0, at = WordsOf(widget, size, 18, 18);
+                    bool mine = at && kernel::R16(at) == 'D' && kernel::R16(at + 2 * 12) == 'C';  // "Display and Co-op"
                     if (mine) continue;
                     uint32_t state = kernel::R32(widget + kState);
                     on_one |= state == kHighlighted;
-                    if (state == kIdle) Method(ctx, widget, kSetState, {grey});
+                    if (state == kIdle) to_grey(widget);
                 }
             }
         }
@@ -782,7 +1774,7 @@ void PauseTitle(X86Context& ctx, int pauser) {
             if (!mem::Spans(widget, kState + 4)) continue;
             uint32_t state = kernel::R32(widget + kState);
             on_one |= state == kHighlighted;
-            if (state == kIdle) Method(ctx, widget, kSetState, {grey});
+            if (state == kIdle) to_grey(widget);
         }
         g_p1_item = on_one;
     }
@@ -793,9 +1785,8 @@ void PauseTitle(X86Context& ctx, int pauser) {
     static const bool trace = std::getenv("S2_MENU_TRACE") != nullptr;
     auto words = [](uint32_t widget) {
         std::string out;
-        if (!mem::Spans(widget, kStringSize + 4)) return out;
-        uint32_t at = kernel::R32(widget + kString), size = kernel::R32(widget + kStringSize);
-        if (!at || size < 2 || size > 64 || !mem::IsCommitted(at) || !mem::IsCommitted(at + size * 2)) return out;
+        uint32_t size = 0, at = WordsOf(widget, size);
+        if (!at) return out;
         for (uint32_t i = 0; i + 1 < size; i++) {
             uint16_t c = kernel::R16(at + i * 2);
             out += c >= 32 && c < 127 ? char(c) : '?';
@@ -809,7 +1800,6 @@ void PauseTitle(X86Context& ctx, int pauser) {
         if (!widgets || widget_count > 64) continue;
         for (uint32_t i = 0; i < widget_count; i++) {
             uint32_t widget = kernel::R32(widgets + i * 4);
-            if (!widget || !mem::Spans(widget, kTextId + 4)) continue;
             std::string text = words(widget);
             if (trace && !text.empty()) LOGI("menu: screen %u widget %u says \"%s\"", n, i, text.c_str());
             if (text == "PAUSE" || text == "Pause" || text == "PAUSED") titled = widget;
@@ -869,8 +1859,8 @@ void HideSignIn(X86Context& ctx, uint32_t menu) {
     for (uint32_t i = 0; children && i < count && i < 64; i++) {
         uint32_t w = kernel::R32(children + i * 4);
         if (!w || !mem::Spans(w, kTextId + 4) || kernel::R32(w) != kTextMethods || kernel::R32(w + kState) == kHidden) continue;
-        uint32_t at = kernel::R32(w + kString), size = kernel::R32(w + kStringSize);
-        if (!at || size < 8 || size > 40 || !mem::IsCommitted(at + size * 2)) continue;
+        uint32_t size = 0, at = WordsOf(w, size, 8, 40);
+        if (!at) continue;
         static const char kSays[] = "sign-in";
         bool same = true;
         for (uint32_t k = 0; k < 7 && same; k++) same = std::tolower(int(kernel::R16(at + k * 2) & 0xFF)) == kSays[k];
@@ -899,9 +1889,8 @@ void FriendsEntry(X86Context& ctx, uint32_t menu) {
         for (uint32_t k = 0; inner && n < 16 && k < n && mem::IsCommitted(inner + k * 4 + 4); k++) found.push_back(kernel::R32(inner + k * 4));
     }
     for (uint32_t w : found) {
-        if (w < 0x10000 || !mem::IsCommitted(w) || !mem::Spans(w, kTextId + 4)) continue;
-        uint32_t at = kernel::R32(w + kString), size = kernel::R32(w + kStringSize);
-        if (!at || size < 8 || size > 16 || !mem::IsCommitted(at + size * 2)) continue;
+        uint32_t size = 0, at = WordsOf(w, size, 8, 16);
+        if (!at) continue;
         static const char kWas[] = "friends";
         bool same = true;
         for (uint32_t k = 0; k < 7 && same; k++) same = std::tolower(int(kernel::R16(at + k * 2) & 0xFF)) == kWas[k];
@@ -928,9 +1917,8 @@ void PauseFriends(X86Context& ctx, uint32_t pause) {
     uint32_t widgets = kernel::R32(pause + kChildren), n = kernel::R32(pause + kCount);
     for (uint32_t i = 0; widgets && i < n && i < 64; i++) {
         uint32_t w = kernel::R32(widgets + i * 4);
-        if (!w || !mem::Spans(w, kTextId + 4)) continue;  // (its entries are buttons, not plain text widgets)
-        uint32_t at = kernel::R32(w + kString), size = kernel::R32(w + kStringSize);
-        if (!at || size != 8 || !mem::IsCommitted(at + size * 2)) continue;
+        uint32_t size = 0, at = WordsOf(w, size, 8, 8);  // (its entries are buttons, not plain text widgets)
+        if (!at) continue;
         static const char kWas[] = "Friends";
         bool same = true;
         for (uint32_t k = 0; k < 7 && same; k++) same = kernel::R16(at + k * 2) == uint16_t(kWas[k]);
@@ -1134,8 +2122,21 @@ X86_FUNC(sub_0014BEE0) {
     if (ctx.ecx == g_page.screen) {
         if (std::getenv("S2_MENU_TRACE")) LOGI("menu: the page ends, called from %s", game_coop::CallersOf(ctx).c_str());
         g_page = {};
+        g_typing = 0;  // (a code or an address half entered goes with the page)
+        g_after_entry = 0;
     }
     __imp__sub_0014BEE0(ctx, base);
+}
+
+// "does B close this screen?" (this): the yes of most screens, and other yeses of theirs (one function for several
+// methods). The manager's question about B comes from 0x13E23C.
+X86_EXTERN_FUNC(__imp__sub_0014E980);
+X86_FUNC(sub_0014E980) {
+    if (kernel::R32(ctx.esp) == 0x13E23F && ctx.ecx == game_menu::g_page.screen && ctx.ecx && !game_menu::BackCloses(ctx)) {
+        kernel::Return(ctx, 0, 0);
+        return;
+    }
+    __imp__sub_0014E980(ctx, base);
 }
 
 // its input (this, event)
@@ -1147,8 +2148,38 @@ X86_FUNC(sub_0014BDA0) {
         return;
     }
     static const bool trace = std::getenv("S2_MENU_TRACE") != nullptr;  // tests: every event the page is given
-    if (trace) LOGI("menu: event %X (focus %d)", event, g_page.focus);
+    if (trace) LOGI("menu: event %X (focus %d%s%s)", event, g_page.focus, g_typing == 1 ? ", address entry" : g_typing == 2 ? ", code entry" : "", g_after_entry ? ", entry ended" : "");
+    if (g_after_entry) {  // the rest of the press that ended the address entry
+        kernel::Return(ctx, 1, 1);
+        return;
+    }
     if (SecondsPage() && g_page.focus == 0 && (event == kLeft || event == kRight)) {  // (the brightness is Player 1's)
+        kernel::Return(ctx, 1, 1);
+        return;
+    }
+    if (g_typing == 2) {  // a friend's code is being entered: every button is the entry's
+        switch (event) {
+            case kLeft: CodeMove(-1); break;
+            case kRight: CodeMove(1); break;
+            case kUp: CodeTurn(1); break;
+            case kDown: CodeTurn(-1); break;
+            case kAccept: CodeEnd(true); break;
+            case kBack: CodeEnd(false); break;  // (B is asked for in BackCloses too: the manager takes it first)
+        }
+        Refresh(ctx);
+        kernel::Return(ctx, 1, 1);
+        return;
+    }
+    if (g_typing) {  // a host's address is being entered: every button is the entry's
+        switch (event) {
+            case kLeft: EntryMove(-1); break;
+            case kRight: EntryMove(1); break;
+            case kUp: EntryTurn(1); break;
+            case kDown: EntryTurn(-1); break;
+            case kAccept: EntryEnd(true); break;
+            case kBack: EntryEnd(false); break;  // (B is asked for in BackCloses too: the manager takes it first)
+        }
+        Refresh(ctx);
         kernel::Return(ctx, 1, 1);
         return;
     }
@@ -1159,7 +2190,7 @@ X86_FUNC(sub_0014BDA0) {
         return;
     }
     if (g_page.focus > 0 && (event == kLeft || event == kRight || event == kAccept)) {
-        if (Visible(g_page.focus - 1)) Step(g_page.focus - 1, event == kLeft ? -1 : 1);  // (never a row that is not shown)
+        if (Visible(g_page.focus - 1)) Step(g_page.focus - 1, event == kLeft ? -1 : 1, event == kAccept);  // (never a row that is not shown)
         Refresh(ctx);
         kernel::Return(ctx, 1, 1);
         return;

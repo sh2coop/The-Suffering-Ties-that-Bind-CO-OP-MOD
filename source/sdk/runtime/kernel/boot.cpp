@@ -4,6 +4,7 @@
 #include <fstream>
 
 #include "app/app.h"
+#include "audio/audio.h"
 #include "kernel/kernel.h"
 
 #ifdef _WIN32
@@ -174,6 +175,8 @@ std::wstring HandoverEvent(unsigned long process) {
 }
 
 void Relaunch(const char* exe) {
+    if (g_last_words) g_last_words();
+    app::FlushSettings();  // [local change] (the settings file has a writer thread: the new process reads the file)
     logx::Flush();
 #ifdef _WIN32
     wchar_t self[MAX_PATH];
@@ -215,6 +218,14 @@ void Relaunch(const char* exe) {
 }
 
 void Shutdown(int code) {
+    if (auto last = g_last_words) {
+        g_last_words = nullptr;  // (once: the end can be asked for from two threads)
+        last();
+    }
+    // [local change] the settings file has a writer thread, and _Exit waits for no thread. On a slow disk this is
+    // a wait of seconds with the window gone already: the game is not heard in that time.
+    audio::g_closing = true;
+    app::FlushSettings();
     LOGR("Exit (%d)", code);
     logx::Flush();
     std::_Exit(code);

@@ -377,12 +377,14 @@ void Init() {
     Arrange("at the start");
 }
 
-Pad Poll(int port) {
+Pad PollRaw(int port, bool pick);
+Pad PollRaw(int port) { return PollRaw(port, false); }
+Pad PollRaw(int port, bool pick) {
     Pad p;
     {
         std::lock_guard lock(g_lock);
         UpdatePads();
-        if (port == 0) PickFirst();
+        if (port == 0 && pick) PickFirst();
         SDL_Gamepad* pad = port >= 0 && port < 4 ? g_pads[port] : nullptr;
         if (pad && Left(pad)) {
             p.connected = true;  // (a real controller during a test with its own: plugged in, at rest)
@@ -410,6 +412,11 @@ Pad Poll(int port) {
             p.ry = int16_t(-1 - axis(SDL_GAMEPAD_AXIS_RIGHTY));
         }
     }
+    return p;
+}
+
+Pad Poll(int port) {
+    Pad p = PollRaw(port, true);
     if (app::kGame.pad) app::kGame.pad(port, p);
     static const bool real_test = std::getenv("S2_TEST_REAL_PADS") != nullptr;
     if ((!g_test_pads.empty() || real_test) && port >= 0 && port < 4) {  // (tests: what the title is handed for each port, when it changes)

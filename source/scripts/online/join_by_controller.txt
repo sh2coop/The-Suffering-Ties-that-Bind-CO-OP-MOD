@@ -1,0 +1,90 @@
+# The joining copy of a pair test at its own main menu (times from its start; -Join "" -JoinCode ""): to the Co-op
+# page as in join_by_menu.txt, Online, the Join row, A opens the code entry. The host's code WOLF-4271 is entered
+# with the controller alone, a letter and a digit at a time (up and down turn the one in hand, right moves on), and
+# A joins. He plays in the host's level, opens his own pause menu and closes it, leaves with BACK held; back at his
+# own page he opens the Address row's entry, turns two digits and gives it up with B; then joins again: A, A.
+28 LEFT
+29.2 LEFT
+31 A
+34 RIGHT
+35.5 RIGHT
+38 DOWN
+40 DOWN
+41.5 A
+43.00 DOWN
+43.35 DOWN
+43.70 DOWN
+44.05 DOWN
+44.40 RIGHT
+44.85 DOWN
+45.20 DOWN
+45.55 DOWN
+45.90 DOWN
+46.25 DOWN
+46.60 DOWN
+46.95 DOWN
+47.30 DOWN
+47.65 DOWN
+48.00 DOWN
+48.35 DOWN
+48.70 DOWN
+49.05 RIGHT
+49.50 UP
+49.85 UP
+50.20 UP
+50.55 UP
+50.90 UP
+51.25 UP
+51.60 UP
+51.95 UP
+52.30 UP
+52.65 UP
+53.00 UP
+53.35 RIGHT
+53.80 UP
+54.15 UP
+54.50 UP
+54.85 UP
+55.20 UP
+55.55 RIGHT
+56.00 UP
+56.35 UP
+56.70 UP
+57.05 UP
+57.40 RIGHT
+57.85 UP
+58.20 UP
+58.55 RIGHT
+59.00 DOWN
+59.35 DOWN
+59.70 DOWN
+60.05 RIGHT
+60.50 UP
+61.45 !MARK:code_entered
+62.25 A 0.2
+70.25 !MARK:joined
+71.25 LS 2
+74.25 RSR 1.5
+77.25 RT 0.5
+80.25 START 0.2
+81.75 !MARK:own_pause
+82.75 DOWN
+84.25 START 0.2
+86.25 LS 1.5
+89.25 BACK 2.6
+93.25 !MARK:left
+94.25 DOWN
+95.45 A 0.2
+96.75 UP
+97.25 RIGHT
+97.75 UP
+98.75 !MARK:address_entry
+99.75 B 0.2
+101.25 UP
+102.75 A 0.2
+104.25 !MARK:entry_again
+105.25 A 0.2
+112.25 !MARK:joined_again
+113.25 LS 2
+116.25 RSR 1.5
+119.25 RT 0.5

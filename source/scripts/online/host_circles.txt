@@ -1,0 +1,24 @@
+# Player 1 of an online test game (times from the level's start): he walks in circles the whole time, the other
+# way round than the friend of friend_plays_marks.txt, and his window's picture is taken every ten seconds. For the
+# games that measure how fast both players walk at any frame rate (tools\walkspeed.py).
+8 LS 400
+8 RSL 400
+15 !MARK:h_15
+25 !MARK:h_25
+35 !MARK:h_35
+45 !MARK:h_45
+55 !MARK:h_55
+65 !MARK:h_65
+75 !MARK:h_75
+85 !MARK:h_85
+95 !MARK:h_95
+105 !MARK:h_105
+115 !MARK:h_115
+125 !MARK:h_125
+135 !MARK:h_135
+145 !MARK:h_145
+155 !MARK:h_155
+165 !MARK:h_165
+175 !MARK:h_175
+185 !MARK:h_185
+195 !MARK:h_195

@@ -1,0 +1,21 @@
+# The joined player of an online test game who comes in late (the host is in his main menu, or a scene plays):
+# his window's picture every few seconds from the moment his game starts, and his stick now and then.
+10 !MARK:f_10
+18 !MARK:f_18
+26 !MARK:f_26
+34 !MARK:f_34
+42 !MARK:f_42
+50 !MARK:f_50
+58 !MARK:f_58
+66 !MARK:f_66
+74 !MARK:f_74
+82 !MARK:f_82
+90 !MARK:f_90
+98 !MARK:f_98
+106 !MARK:f_106
+114 !MARK:f_114
+122 !MARK:f_122
+130 !MARK:f_130
+20 LS 1
+60 LS 1
+100 LS 1.5

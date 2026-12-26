@@ -1,0 +1,20 @@
+# Player 1 of an online test game after the friend opened his own pause menu and dropped out with it up (the
+# friend's scripts friend_pause_*.txt; in split screen p2_pause_unplug.txt). Player 1 waits, then tries the menu:
+# down, down, up, START (the menu closes if it is his); walks, turns; opens his own pause menu, moves, closes it.
+5 LS 1.0
+30 !MARK:p2_gone
+39 !MARK:before_p1
+40 DOWN
+41.5 DOWN
+43 UP
+44.5 !MARK:p1_moved
+46 START 0.2
+48 !MARK:closed
+50 LS 2
+54 RSR 1
+58 START 0.2
+59.5 !MARK:own_pause
+60 DOWN
+62.5 START 0.2
+64 !MARK:own_closed
+65 LS 1.5

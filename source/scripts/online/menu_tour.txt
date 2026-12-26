@@ -1,0 +1,36 @@
+# The host of a pair test at its main menu, Co-op set to Online in its settings (times from its start). Left twice
+# to Co-op, A opens the Display and Co-op page at its Co-op row. Then down the rows of online play: Invite code (A
+# copies it), Join (A: the code entry; up turns a letter, right moves on, B gives it up), Address (A: the entry; up
+# turns a digit, right moves on, B gives it up), Volume when joined (left), the game's line. From 66 s, when the
+# friend's game has joined (join_by_menu.txt): back up the rows, which now speak of him, and left on the Co-op row,
+# which asks before it ends his game.
+28 LEFT
+29.2 LEFT
+31 A
+34 DOWN
+36 A
+38.5 DOWN
+40 A
+42 UP
+42.6 RIGHT
+43.2 UP
+43.8 RIGHT
+44.4 RIGHT
+45 RIGHT
+45.6 RIGHT
+46.2 DOWN
+48 B
+49.5 DOWN
+51 A
+53 UP
+53.6 RIGHT
+55 B
+56.5 DOWN
+57.5 LEFT
+59 DOWN
+68 UP
+69 UP
+70.5 UP
+72.5 UP
+74.5 UP
+76 LEFT

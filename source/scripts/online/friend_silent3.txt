@@ -1,0 +1,11 @@
+# The joined player of an online test game (times from the moment the host's level is on his screen): at 20 s his
+# line is cut both ways for three seconds, the meeting point with it; then it is whole again. A line that only
+# stalled: the game must go on where it was. He walks in circles the whole time.
+8 LS 60
+8 RSR 60
+18 !MARK:f_before
+20 !SILENT 3
+22 !MARK:f_cut
+24 !MARK:f_1s_after
+28 !MARK:f_5s_after
+40 !MARK:f_later

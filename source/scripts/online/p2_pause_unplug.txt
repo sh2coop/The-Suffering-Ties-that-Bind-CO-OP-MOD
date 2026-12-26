@@ -1,0 +1,5 @@
+# Split screen: Player 2 opens his pause menu, moves in it, and his controller is unplugged for good (the battery).
+14 START 0.2
+17 DOWN
+18.5 DOWN
+22 !UNPLUG

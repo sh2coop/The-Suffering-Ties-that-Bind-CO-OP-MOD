@@ -1,0 +1,31 @@
+# Player 1 of an online test game switches Co-op while the friend is in (times from the moment the level is in
+# play): pause, Options, Display and Co-op, the Co-op settings, the Co-op row. Left: the page asks (the friend's
+# game would end). Left again: Split screen, the friend's game is ended. Left: Off. Right, right: Online again, a
+# new game is hosted. B three times: back to the game, alone.
+20 START 0.2
+21.5 DOWN
+22.3 DOWN
+23.1 DOWN
+23.9 DOWN
+25 A 0.2
+28 DOWN
+29.5 DOWN
+31 A 0.2
+34 DOWN
+36 RIGHT
+38 DOWN
+40 LEFT
+41 !MARK:asked
+42 LEFT
+44 !MARK:split
+47 LEFT
+49 !MARK:off
+52 RIGHT
+54 RIGHT
+57 !MARK:online_again
+60 B 0.2
+62 B 0.2
+64 B 0.2
+66 !MARK:resumed
+67 LS 1.5
+71 RSR 1

@@ -1,0 +1,52 @@
+# Player 1 of an online test game changes his own display while the friend is in (times from the moment the level
+# is in play): pause, Options, Display and Co-op; down to Resolution: two sizes on and back; Window mode: two on
+# and back; Picture shape: one on and back; Frame rate: 120, the monitor's, no limit (three seconds) and back to
+# 60; VSync off and on. B three times: back to the game. The friend's picture must come all the while.
+20 START 0.2
+21.5 DOWN
+22.3 DOWN
+23.1 DOWN
+23.9 DOWN
+25 A 0.2
+28 DOWN
+29.5 DOWN
+31 A 0.2
+34 DOWN
+35.5 DOWN
+37 RIGHT
+39 !MARK:res1
+40 RIGHT
+42 !MARK:res2
+43 LEFT
+44.5 LEFT
+46 DOWN
+47 RIGHT
+49 !MARK:win1
+50 RIGHT
+51.5 !MARK:win2
+52 LEFT
+53.5 LEFT
+55 DOWN
+56 RIGHT
+58 !MARK:shape1
+59 LEFT
+60.5 DOWN
+62 RIGHT
+64 !MARK:rate120
+68 RIGHT
+69.5 !MARK:rate_monitor
+70 RIGHT
+72 !MARK:rate_nolimit
+73 LEFT
+74 LEFT
+75 LEFT
+77 DOWN
+78 RIGHT
+80 !MARK:vsync
+81 RIGHT
+83 B 0.2
+85 B 0.2
+87 B 0.2
+89 !MARK:resumed
+90 LS 1.5
+94 RSR 1

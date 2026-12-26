@@ -1,0 +1,16 @@
+# The joined player of an online test game (times from the moment the host's level is on his screen) changes into the
+# creature (the host's game fills his meter: S2_TEST_METER=1200,2), attacks and walks, and later holds A, B, X and Y
+# for five seconds: the teleport to Player 1
+6 LS 3
+20 WHITE 0.3
+22 !MARK:f_changes
+23 RT 0.3
+25 LS 1.5
+27 RT 0.3
+28 !MARK:f_creature
+50 LS 4
+54.5 !MARK:f_away
+55 A+B+X+Y 5.6
+62 !MARK:f_beside_him
+66 RSR 1.5
+75 !MARK:f_later

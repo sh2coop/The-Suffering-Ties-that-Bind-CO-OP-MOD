@@ -1,0 +1,6 @@
+# Player 1 of an online test game: his PC's line is cut both ways for six seconds in the middle of the game, the
+# meeting point with it, then it is whole again. He walks before and after.
+5 LS 1.5
+20 !SILENT 6
+30 LS 1.5
+36 RSR 1

@@ -1,0 +1,6 @@
+# Player 1 of an online test game: his PC's line is cut both ways for a minute, longer than either game waits.
+5 LS 1.5
+20 !SILENT 60
+40 !MARK:h_cut20
+84 !MARK:h_line_back
+86 LS 1.5

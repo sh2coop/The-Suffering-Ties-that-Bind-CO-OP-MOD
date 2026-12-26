@@ -1,0 +1,22 @@
+# Split screen: Player 1 while Player 2 goes through his own pause menu (p2_tour_pause_split.txt): he walks a
+# little and waits, and the window's picture is taken after each of Player 2's steps (a mark in controller 2's
+# script is not a command). Late, he opens his own pause menu and closes it again. Times from the level's start.
+6 LS 1.5
+15.5 !MARK:pause
+18.5 !MARK:options
+20.5 !MARK:page
+22.5 !MARK:character
+25.5 !MARK:look
+29.5 !MARK:speed
+36.5 !MARK:back_in_options
+38.5 !MARK:back_at_pause
+41.5 !MARK:archives
+43.5 !MARK:after_archives
+46.5 !MARK:coop_again
+49.5 !MARK:look_again
+51.5 !MARK:left_page
+53.5 !MARK:resumed
+75 START 0.2
+76.5 !MARK:own_pause
+78 START 0.2
+80 LS 1.5

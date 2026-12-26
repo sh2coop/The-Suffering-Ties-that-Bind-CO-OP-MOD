@@ -14,6 +14,7 @@
 #include <chrono>
 #include <csignal>
 #include <cwchar>
+#include <new.h>
 #include <thread>
 
 #include <imgui.h>
@@ -185,8 +186,13 @@ void ApplyNow() {
     DEVMODEW desktop{};
     desktop.dmSize = sizeof(desktop);
     EnumDisplaySettingsW(mi.szDevice, ENUM_REGISTRY_SETTINGS, &desktop);
+    // [local change, The Suffering: Ties That Bind] XBE_TEST_HIDDEN=1 (test runs): a window of the size asked for,
+    // far off every screen, never in front and not on the taskbar, so that a test does not get in the way of
+    // whoever is using the PC. It still draws, and can be captured (PrintWindow). A hidden test never changes the
+    // monitor's mode either: Full screen at another size than the desktop's is the window alone.
+    static const bool hidden = std::getenv("XBE_TEST_HIDDEN") != nullptr;
     // the desktop's own size is no mode change: switching to it anyway blanks the screen for nothing
-    if (s.display_mode == DisplayMode::Fullscreen && s.width && s.height &&
+    if (s.display_mode == DisplayMode::Fullscreen && s.width && s.height && !hidden &&
         (s.width != desktop.dmPelsWidth || s.height != desktop.dmPelsHeight)) {
         DEVMODEW dm{};
         dm.dmSize = sizeof(dm);
@@ -196,10 +202,6 @@ void ApplyNow() {
         g_mode_changed = ChangeDisplaySettingsExW(mi.szDevice, &dm, nullptr, CDS_FULLSCREEN, nullptr) == DISP_CHANGE_SUCCESSFUL;
         GetMonitorInfoW(mon, &mi);
     }
-    // [local change, The Suffering: Ties That Bind] XBE_TEST_HIDDEN=1 (test runs): a window of the size asked for,
-    // far off every screen, never in front and not on the taskbar, so that a test does not get in the way of
-    // whoever is using the PC. It still draws, and can be captured (PrintWindow).
-    static const bool hidden = std::getenv("XBE_TEST_HIDDEN") != nullptr;
     if (hidden) {
         // (S2_TEST_WINDOW=<width>x<height>: the window that size whatever the resolution says, as a Borderless window is
         // on a monitor of another size)
@@ -348,8 +350,21 @@ uint32_t RefreshRate() {
 
 }  // namespace
 
+// [local change, The Suffering: Ties That Bind] see app.h
+uint32_t MonitorRate() {
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof(mi);
+    DEVMODEW mode{};
+    mode.dmSize = sizeof(mode);
+    return g_hwnd && GetMonitorInfoW(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY), &mi) && EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1
+               ? mode.dmDisplayFrequency
+               : 0;
+}
+
+void TellRefused();  // [local change] below
 void Pace() {
     using clock = std::chrono::steady_clock;
+    TellRefused();
     static clock::time_point next = clock::now();
     uint32_t cap = Get().fps_cap;
     // a few under the refresh rate, so a variable refresh display stays in its range and vsync never waits a whole
@@ -361,17 +376,66 @@ void Pace() {
         next = now;
         return;
     }
+    cap = std::max(cap, g_pace_floor.load());  // [local change, The Suffering: Ties That Bind] see app.h
     auto period = std::chrono::nanoseconds(1000000000ull / cap);
+    // [local change] tests: a PC that needs so many milliseconds for a frame, however high the cap is
+    static const double slow = std::getenv("XBE_TEST_FRAME_MS") ? std::atof(std::getenv("XBE_TEST_FRAME_MS")) : 0.0;
+    if (slow > 0.0) period = std::max(period, std::chrono::nanoseconds(int64_t(slow * 1e6)));
     next += period;
     if (next < now - period) next = now;
     while (clock::now() + std::chrono::milliseconds(2) < next) Sleep(1);
     while (clock::now() < next) std::this_thread::yield();
 }
 
+// [local change, The Suffering: Ties That Bind] Memory that is not to be had at this moment. Windows gives out as much as
+// the RAM and the page file hold together, to all programs; when that is used up, the next one that asks is refused. It
+// is often a matter of a moment (the page file grows, another program lets go), but the program that was refused ended:
+// a test copy of this game on 2026-12-24, over 2 MB for a texture, and two other programs on the same PC with it. Now
+// the thread that is refused waits and asks again, for half a minute at most; then the game ends as before, with the
+// reason in its log. Called by `new`, and by kernel::Commit, with the size that was refused; 1 means: ask again.
+// Tests: XBE_TEST_MEMORY_ASBEFORE=1: refused is refused, as it was (tools\starve.py does the refusing).
+std::atomic<uint32_t> g_refused{0}, g_refused_ms{0};
+std::atomic<uint64_t> g_refused_size{0};
+int __cdecl MemoryRefused(size_t size) {
+    using clock = std::chrono::steady_clock;
+    using ms = std::chrono::milliseconds;
+    static thread_local clock::time_point first{}, last{};
+    static thread_local size_t what = 0;
+    static thread_local bool telling = false;
+    if (telling || size > (size_t(1) << 30)) return 0;  // (a gigabyte at once is a wrong number, not a shortage)
+    const auto now = clock::now();
+    if (size != what || now - last > ms(500)) what = size, first = now, g_refused++;  // (another request than the last)
+    const auto waited = std::chrono::duration_cast<ms>(now - first).count();
+    if (uint32_t(waited) > g_refused_ms) g_refused_ms = uint32_t(waited);
+    if (size > g_refused_size) g_refused_size = size;
+    if (waited > 30000) {
+        telling = true;
+        try {
+            LOGE("memory: this PC has had none to give for %lld s (%zu kB asked for): the game cannot go on", (long long)(waited / 1000), size >> 10);
+        } catch (...) {}
+        telling = false;
+        return 0;
+    }
+    Sleep(20);
+    last = clock::now();
+    return 1;
+}
+// a line when there was a refusal, once a second at most (from Pace: nothing is logged while memory is short)
+void TellRefused() {
+    static uint32_t told = 0;
+    static double when = 0.0;
+    const uint32_t n = g_refused.load();
+    if (n == told || logx::Seconds() - when < 1.0) return;
+    told = n, when = logx::Seconds();
+    LOGW("memory: this PC had none to give for a moment: %u requests of this game have had to wait so far, the longest %u ms, the largest %llu kB", n, g_refused_ms.load(),
+         static_cast<unsigned long long>(g_refused_size.load() >> 10));
+}
+
 }  // namespace app
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     SetUnhandledExceptionFilter(app::WriteCrashDump);
+    if (!std::getenv("XBE_TEST_MEMORY_ASBEFORE")) _set_new_handler(app::MemoryRefused);  // [local change] see there
     std::signal(SIGABRT, [](int) { app::WriteCrashDump(nullptr); });
     timeBeginPeriod(1);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

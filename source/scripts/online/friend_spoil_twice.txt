@@ -1,0 +1,10 @@
+# As friend_spoil.txt, twice: the port his game plays through is dead at 25 s, and the one it found the host's
+# game with after that is dead at 50 s.
+8 LS 80
+8 RSR 80
+20 !MARK:f_before
+25 !SPOIL
+35 !MARK:f_10s_after
+50 !SPOIL
+60 !MARK:f_10s_after_second
+75 !MARK:f_25s_after_second

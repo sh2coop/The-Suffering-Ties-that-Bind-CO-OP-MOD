@@ -1,0 +1,15 @@
+# Online co-op, the test set: LINES AS THEY ARE (tools/lane.sh, one pair at a time). S2_NET_LINE is given to both
+# copies: delay each way, jitter, loss in per cent, a stall of so many ms every so many seconds, packets that overtake
+# others in per cent, losses that come in bursts in per cent (src/game/net.cpp). Read with tools/onlineread.py.
+# another town, a good line; the same with 120 pictures a second asked for by the friend; with both PCs at 120
+ln1|90|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|S2_NET_LINE=30,8,0.5|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_NET_LINE=30,8,0.5|-
+ln2|90|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|S2_NET_LINE=30,8,0.5|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_NET_LINE=30,8,0.5|-JoinFps 120
+# a poor one: stalls of a quarter of a second, packets lost in bursts and out of order
+ln3|100|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|S2_NET_LINE=50,15,2,250,15,1,50|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_NET_LINE=50,15,2,250,15,1,50|-
+ln4|100|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|S2_NET_LINE=50,15,2,250,15,1,50|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_NET_LINE=50,15,2,250,15,1,50|-HostFps 120 -JoinFps 120
+# a bad wireless link: one packet in twenty lost, in bursts
+ln5|100|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|S2_NET_LINE=25,20,5,0,0,3,60|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_NET_LINE=25,20,5,0,0,3,60|-
+# a line that stands still for 1.2 s every twenty seconds (longer than the games wait before they look for each other)
+ln6|120|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|S2_NET_LINE=20,5,0.2,1200,20|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_NET_LINE=20,5,0.2,1200,20|-|one,port,poison|one,port,poison
+# the other side of the world
+ln7|90|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|S2_NET_LINE=150,15,1|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_NET_LINE=150,15,1|-|one,port,poison|one,port,poison

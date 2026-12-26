@@ -42,11 +42,15 @@ namespace dispatch {
 bool InCode(uint32_t va);  // cpu/dispatch.cpp
 }
 namespace game_view {
-void SetSplit(bool on);  // view.cpp
+void SetViews(bool stacked, bool two);  // view.cpp: how two views share the frame
 float Aspect();          // width / height of the picture the frame is shown in
+float AspectOf(int v);   // ... that view v is shown in (two stacked views are each a picture of its own)
 }
 namespace game_framerate {
 uint64_t Count60();  // framerate.cpp: sixty a second of the game's time
+}
+namespace game_frienddump {
+void Step();  // frienddump.cpp (tests): the joined player's picture without a joined player
 }
 namespace game_detail {  // detail.cpp: the record of every frame and object
 bool On();
@@ -60,6 +64,12 @@ uint32_t Marks(std::string* why);
 namespace game_skins {  // skins.cpp: each player's character
 int BodySkin(uint32_t object);
 uint64_t SkinKey(int character, uint32_t place);  // the pack image a character's body is drawn with in that place
+extern uint32_t g_p2_body;  // Player 2's character on this PC (the settings file)
+}
+namespace game_net {  // net.cpp: an online game
+void Frame();           // once a frame on the game's thread
+bool HostHasPlayer();   // this PC hosts and the joined player is in
+int FriendQuiet();      // how long nothing has come from him, in milliseconds
 }
 namespace game_coop {
 namespace {
@@ -283,23 +293,83 @@ uint32_t ViewCamera2() {
     return 0;
 }
 
-// The two view cameras' rectangles for the state now: side by side, or one view (a scene: Player 2's is left out,
-// its texture's word says "nothing shows it").
+// The timer's flags (+0xA0) are 0x1080 in play and 0x5081 with the pause menu up: bit 0 stops the game's time
+// (0x18F720), and it is the mark used here for "a menu has the screen". (This read `& 2` until 2026-11-25, a bit
+// that is never set: the pause menu was drawn in both halves, squeezed and on top of itself.)
+constexpr uint32_t kTimer = 0x384B78, kTimerFlags = 0xA0, kTimeStopped = 1;
+bool TimeRuns() {
+    uint32_t timer = kernel::R32(kTimer);
+    return timer && !(kernel::R32(timer + kTimerFlags) & kTimeStopped);
+}
+
+// How two views share the frame.
+//   Side by side: a split screen. One picture for both players on this PC's screen, Player 1's view its left half.
+//   Stacked: an online game. Each view is a whole picture of its own: Player 1's, the upper half of the frame, is
+//   what this PC's window shows, and Player 2's, the lower half, is what the joined player's PC shows (the runtime
+//   cuts each out of the finished frame: gpu/backend.h, Views and FriendPicture). A picture for both players (a
+//   scene, a film, a menu) is the whole frame and is shown whole on both PCs. So stacked views give way to one view
+//   at once while the game's time is stopped (the pause menu, a film), where a split screen keeps its two views
+//   behind the menu as a still picture.
+// S2_COOP_STACK=1 stacks the views of a split screen game (tests), S2_COOP_STACK=0 never stacks.
+bool g_stack = false;  // the views are to be stacked: an online game with the joined player in it (SetStacked)
+struct Laid {          // how the view cameras' rectangles are set now
+    bool set = false;  // ... they are set for the Player 2's view camera there is
+    bool stack = false, two = false;
+    bool fresh = false;  // set another way since the camera loop last ran
+};
+Laid g_laid;
+bool g_laid_new = false;  // the frame being drawn is the first one laid out as it is
+uint32_t g_loops = 0;     // times the camera loop has run since Frame last looked
+bool StackWanted() {
+    static const int forced = std::getenv("S2_COOP_STACK") ? std::atoi(std::getenv("S2_COOP_STACK")) : -1;
+    return forced >= 0 ? forced != 0 : g_stack;
+}
+void SetStacked(bool on) { g_stack = on; }
+// both views are in the frame that is being drawn
+bool BothDrawn() { return g_laid.set && g_laid.two && ViewCamera2(); }
+// ... each a whole picture of its own
+bool StackedNow() { return g_laid.stack && BothDrawn(); }
+// The frame is one picture although the game is in no scene: stacked views with the game's time stopped. It is
+// Player 1's view.
+bool WholeForPause() { return g_laid.set && g_laid.stack && !g_laid.two && !g_one_view && ViewCamera2(); }
+// Something laid over the whole frame that is one player's (1 or 2), in the frame as it is laid out now: his view
+// while both are drawn. In WholeForPause Player 1's is the whole frame's (0) and Player 2's is nowhere (3).
+int HalfNow(int half) {
+    if (half != 1 && half != 2) return half;
+    return WholeForPause() ? (half == 1 ? 0 : 3) : half;
+}
+
+// The two view cameras' rectangles for the state now: side by side or stacked, or one view (a scene: Player 2's is
+// left out, its texture's word says "nothing shows it").
 void Rects(X86Context& ctx) {
     uint32_t view = kernel::R32(kViewPointer), second = ViewCamera2();
     if (!view || !second) return;
     uint32_t w = kernel::R32(view + 0xA4), h = kernel::R32(view + 0xA8);
-    bool whole = g_one_view;
+    bool stack = StackWanted();
+    bool whole = g_one_view || (stack && !TimeRuns());
+    // (first: from here on a stacked view's rectangle method is answered with its own picture's shape, view.cpp)
+    game_view::SetViews(stack, !whole);
     uint32_t first = kernel::R32(view + kViewCameras), ecx = ctx.ecx;
     ctx.ecx = first;
-    kernel::CallGuest(ctx, kernel::R32(kernel::R32(first)), {0, 0, whole ? w : w / 2, h});
+    kernel::CallGuest(ctx, kernel::R32(kernel::R32(first)), {0, 0, whole || stack ? w : w / 2, whole || !stack ? h : h / 2});
     ctx.ecx = second;
-    kernel::CallGuest(ctx, kernel::R32(kernel::R32(second)), {w / 2, 0, w / 2, h});
+    if (stack) kernel::CallGuest(ctx, kernel::R32(kernel::R32(second)), {0, h / 2, w, h / 2});
+    else kernel::CallGuest(ctx, kernel::R32(kernel::R32(second)), {w / 2, 0, w / 2, h});
     ctx.ecx = ecx;
-    kernel::W16(g_no_texture + 8, g_one_view ? 1 : 2);
-    game_view::SetSplit(!whole);
+    kernel::W16(g_no_texture + 8, whole ? 1 : 2);
+    bool fresh = g_laid.fresh || !g_laid.set || g_laid.stack != stack || g_laid.two != !whole;
+    g_laid = {true, stack, !whole, fresh};
     if (g_one_view) LOGI("coop: one view because: %s", g_scene_why);
-    LOGI("coop: views: %s", g_one_view ? "one (a scene)" : "side by side");
+    LOGI("coop: views: %s", g_one_view ? "one (a scene)"
+                            : whole    ? "one (the game's time is stopped; stacked in play)"
+                            : stack    ? "stacked, each a picture of its own"
+                                       : "side by side");
+}
+// No Player 2's view camera (any more): Player 1's view is the frame.
+void NoSecondView() {
+    bool stack = StackWanted();
+    g_laid = {false, stack, false, true};
+    game_view::SetViews(stack, false);
 }
 
 void SplitOn(X86Context& ctx) {
@@ -345,7 +415,7 @@ void SplitOn(X86Context& ctx) {
     ctx.ecx = ecx;
     g_one_view = false;
     Rects(ctx);
-    logx::Flush();
+    logx::Push();
 }
 
 // "The player", to 162 functions of the game, is the first in the object manager's list of players (+0x124, count
@@ -572,7 +642,7 @@ void SpawnSecond(X86Context& ctx) {
     }
     uint32_t tmpl = HumanTemplate(ctx);
     LOGI("coop: spawning a second object from template %u at %.2f %.2f %.2f", tmpl, pos[0], pos[1], pos[2]);
-    logx::Flush();
+    logx::Push();
     g_second_object = kernel::CallGuest(ctx, kSpawn, {g_player_object, matrix, 0, tmpl});
     g_second = g_second_object ? kernel::R32(g_second_object + kClassObject) : 0;
     LOGI("coop: second object %08X, its class object %08X", g_second_object, g_second);
@@ -605,7 +675,7 @@ void SpawnSecond(X86Context& ctx) {
         g_carry.valid = false;
     }
     g_return.valid = false;
-    logx::Flush();
+    logx::Push();
 }
 
 void Dump(const char* what, uint32_t at, uint32_t bytes) {
@@ -624,7 +694,7 @@ void Dump(const char* what, uint32_t at, uint32_t bytes) {
 // from the object manager's list, so nothing here outlives the object it points at.
 //   S2_COOP=1             on, whatever the setting (tests)
 //   S2_COOP_SPAWN=<frame> on from that frame (tests with timed controller scripts)
-uint32_t g_mode_setting = 0;  // 0 off, 1 split screen on this PC
+uint32_t g_mode_setting = 0;  // 0 off, 1 split screen on this PC, 2 online: this PC hosts, and Player 2 is whoever joins
 // (The computer as Player 2, "Experimental AI" of version 95, was taken out again on the owner's word, 2026-12-12:
 // "revert the AI update ... there were some bug fixes with the AI, so keep those, just want the AI gone".)
 void GhostFrame(X86Context& ctx);  // ghost.cpp (tests: Player 1 walks a recorded route)
@@ -649,10 +719,62 @@ void LookWith(input::Pad& p, uint32_t invert, uint32_t speed) {
     p.ry = int16_t(std::clamp(ry, -32767.0f, 32767.0f));
 }
 void SecondLook(input::Pad& p) { LookWith(p, (g_p2_invert != 0) != GameInverted() ? 1 : 0, g_p2_speed); }  // controller 2
+// An online game's joined player (the owner, 2026-12-22: "implement tailscale peer to peer online coop"). He is
+// Player 2 of this game, his controller comes over the link (net.cpp), and what is Player 2's own is HIS own, not
+// this PC's: whether his up and down are inverted, how fast he turns, which character he is, and how loud the
+// game is on his PC. His PC sends them with his controller (they are its own Player 2 settings) and they hold here
+// while he is in (g_remote). He can change them in this game's pause menu as a second player on this PC can, the
+// menu he sees being this game's: from then on (g_remote_edited) what the menu says holds, and it goes back to his
+// PC, which keeps it (net.cpp: the state packet has g_remote_edits). This PC's own settings file is left alone.
+uint32_t g_p2_volume = 100;  // this PC's setting: how loud a host's game is here when this PC has joined one (per cent)
+std::atomic<uint32_t> g_remote[4] = {0, 100, 100, 0};  // his: look inverted, look speed, volume, character
+std::atomic<uint32_t> g_remote_edits{0};
+std::atomic<bool> g_remote_edited{false}, g_remote_in{false};
+bool RemoteIn() { return g_remote_in.load(); }
+void RemoteFrom(uint32_t invert, uint32_t speed, uint32_t volume, uint32_t body) {  // (the link's thread, with each of his controller packets)
+    if (g_remote_edited.load()) return;
+    g_remote[0] = invert ? 1 : 0;
+    g_remote[1] = std::clamp<uint32_t>(speed, 40, 100);
+    g_remote[2] = std::min<uint32_t>(volume, 100);
+    g_remote[3] = body > 2 ? 0 : body;
+}
+void RemoteForget() {  // (... when somebody comes in)
+    g_remote_edited = false;
+    g_remote[0] = 0, g_remote[1] = 100, g_remote[2] = 100, g_remote[3] = 0;
+}
+void RemoteNow(uint32_t& invert, uint32_t& speed, uint32_t& volume, uint32_t& body, uint32_t& edits) {
+    invert = g_remote[0].load(), speed = g_remote[1].load(), volume = g_remote[2].load(), body = g_remote[3].load(), edits = g_remote_edits.load();
+}
+void RemotePlayer(bool connected) {
+    g_remote_in = connected;
+    LOGR("coop: online: the joined player %s", connected ? "is in: he is Player 2 from now on" : "is gone");
+}
+// Player 2's own settings as they hold now, for the menus and for his model: 0 look inverted, 1 look speed, 2 volume,
+// 3 character. The joined player's while one is in, else this PC's.
+uint32_t P2Setting(int which) {
+    if (which < 0 || which > 3) return 0;
+    if (g_remote_in.load()) return g_remote[which].load();
+    return which == 0 ? g_p2_invert : which == 1 ? g_p2_speed : which == 2 ? g_p2_volume : game_skins::g_p2_body;
+}
+// ... changed in a menu. True: it is this PC's own and the settings file is to be written.
+bool SetP2Setting(int which, uint32_t value) {
+    if (which < 0 || which > 3) return false;
+    if (g_remote_in.load()) {
+        g_remote[which] = value;
+        g_remote_edited = true;
+        g_remote_edits++;
+        return false;
+    }
+    (which == 0 ? g_p2_invert : which == 1 ? g_p2_speed : which == 2 ? g_p2_volume : game_skins::g_p2_body) = value;
+    return true;
+}
+// his right stick, as SecondLook does it for a second controller of this PC
+void RemoteLook(input::Pad& p) { LookWith(p, (g_remote[0].load() != 0) != GameInverted() ? 1 : 0, g_remote[1].load()); }
 bool g_wanted = false;  // co-op is on now (the setting, or a test's switch)
 
 bool InLevel() { return g_player_object != 0 && g_player != 0; }  // a level is in play (it has its Player)
 bool SplitActive() { return g_second_object && ViewCamera2() && !g_one_view; }
+bool SceneNow() { return g_second_object && g_one_view; }  // one view for both players, Player 1's (net.cpp tells a joined player)
 bool g_paused_now = false;   // the pause menu is up (someone paused)
 bool g_stopped_now = false;  // the game's time is stopped: the pause menu, a movie, a level exit (see the pause, below)
 constexpr uint32_t kPlayerMethods = 0x3381D0;
@@ -727,15 +849,16 @@ void SecondGone(X86Context& ctx, const char* why) {
     g_spare_at = 0;
     g_down_until = 0;
     g_one_view = false;
-    game_view::SetSplit(false);
+    NoSecondView();
     uint32_t first = view ? kernel::R32(view + kViewCameras) : 0;
-    if (first && kernel::R32(view + kViewCount) && kernel::R32(first + 0x2A4) != kernel::R32(view + 0xA4)) {
+    if (first && kernel::R32(view + kViewCount) &&
+        (kernel::R32(first + 0x2A4) != kernel::R32(view + 0xA4) || kernel::R32(first + 0x2A8) != kernel::R32(view + 0xA8))) {
         uint32_t ecx = ctx.ecx;
         ctx.ecx = first;
         kernel::CallGuest(ctx, kernel::R32(kernel::R32(first)), {0, 0, kernel::R32(view + 0xA4), kernel::R32(view + 0xA8)});
         ctx.ecx = ecx;
     }
-    logx::Flush();
+    logx::Push();
 }
 
 void SpawnSecond(X86Context& ctx);
@@ -1726,8 +1849,41 @@ std::atomic<int> g_pauser{0};       // 0 not paused, 1 or 2
 input::Pad g_pad2_raw;              // controller 2 as polled, before anything is taken from it (game thread)
 std::chrono::steady_clock::time_point g_start2_at{};
 bool PausedBySecond() { return g_pauser.load() == 2; }
+bool PausedByFirst() { return g_pauser.load() == 1; }
 input::Pad SecondRaw() { return g_pad2_raw; }
 int Pauser() { return g_pauser.load(); }
+// Player 1 can take Player 2's pause menu over: START held for two seconds (2026-12-23). While Player 2's menu is up
+// Player 1's controller is not used, so a friend online who opened his pause menu and went away had the host's game
+// to himself: the host could not even reach the Co-op row to end the friend's game, only close his own. (In split
+// screen the two sit side by side, and the rule is the same.) A press of START there brings up the line that says
+// so, with a bar that fills while he holds (net.cpp Ui); when it is full the menu is Player 1's: its title, its
+// entries and his controller, as when Player 2 drops out of the game with his menu up. His START is then kept from
+// the game until he has let go of it: still down, it would close the menu he has just been given.
+// pad.cpp calls FirstStart with Player 1's START at every poll; true: the game is not to see it.
+constexpr int kTakeHold = 2000;
+std::atomic<int64_t> g_take_since{0}, g_take_hint{0};
+std::atomic<bool> g_take_now{false}, g_take_hide{false};
+static int64_t TakeMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+bool FirstStart(bool down) {
+    if (!down) g_take_hide = false;
+    if (g_pauser.load() != 2 || !down) {
+        g_take_since = 0;
+        return g_take_hide.load();
+    }
+    int64_t now = TakeMs(), since = g_take_since.load();
+    if (!since) g_take_since = since = now;
+    g_take_hint = now + 3000;
+    if (now - since >= kTakeHold && !g_take_hide.load()) g_take_hide = true, g_take_now = true;
+    return true;
+}
+// for the line on the screen: -1 nothing to say, 0 the line alone (he pressed START in Player 2's menu and let go),
+// up to 1: how far along his hold is
+float TakeHold() {
+    if (g_pauser.load() != 2) return -1;
+    int64_t now = TakeMs(), since = g_take_since.load();
+    if (since) return std::clamp(float(now - since) / float(kTakeHold), 0.01f, 1.0f);
+    return now < g_take_hint.load() ? 0.0f : -1.0f;
+}
 void Controller2(input::Pad& p) {
     constexpr uint16_t kStart = 16, kBack = 32;
     using Clock = std::chrono::steady_clock;
@@ -1916,7 +2072,7 @@ void TestFace(X86Context& ctx) {
 
 void HitsSecond();  // (below: who hurt whom, a line a second)
 }
-namespace game_menu { void PauseTitle(X86Context& ctx, int pauser); }
+namespace game_menu { void PauseTitle(X86Context& ctx, int pauser, bool menu_up); }
 namespace game_coop {
 void TestExit(X86Context& ctx);
 void TestCensus(X86Context& ctx);
@@ -3055,6 +3211,14 @@ void Frame(X86Context& ctx) {
     }();
     static const bool forced = std::getenv("S2_COOP") != nullptr;
     ++g_frames;
+    {   // the record: a frame with two views in which the camera loop did not run. The frame's layout is settled
+        // there (sub_001B83E0); a frame without it is shown as one picture.
+        static uint32_t said = 0;
+        uint32_t loops = g_loops;
+        g_loops = 0;
+        if (!loops && g_laid.set && g_laid.two && said < 20) said++, LOGI("coop: frame %llu: the camera loop did not run in the frame before, with two views up", (unsigned long long)g_frames);
+    }
+    game_frienddump::Step();
     {   // The per-frame record only reads: a read it gets wrong (an object the game has just let go of) leaves that
         // frame's line out and is noted, and never ends the game (three of the four crashes of the owner's
         // versions 63 to 67 were reads in this record).
@@ -3120,7 +3284,12 @@ void Frame(X86Context& ctx) {
     }
     static const uint64_t off_at = std::getenv("S2_COOP_OFF") ? uint64_t(std::atoll(std::getenv("S2_COOP_OFF"))) : 0;  // tests
     bool test_on = (forced || (spawn_at && g_frames + 61 >= spawn_at)) && !(off_at && g_frames >= off_at);
-    g_wanted = test_on || g_mode_setting == 1;
+    // An online game: this PC hosts while the Co-op setting says so (net.cpp), and Player 2 is in while somebody has
+    // joined. His view is a whole picture of its own, sent to his PC: the two views are stacked in the frame.
+    game_net::Frame();
+    bool online = game_net::HostHasPlayer();
+    g_wanted = test_on || g_mode_setting == 1 || online;
+    SetStacked(online);
     Session(ctx, g_wanted);
     FillGuns(ctx);
     VisionStep(ctx);
@@ -3318,9 +3487,35 @@ void Frame(X86Context& ctx) {
             LOGI("coop: Player %d paused the game", second ? 2 : 1);
         } else if (!paused && before) {
             g_pauser = 0;
-            LOGI("coop: the game goes on");
+            // (Player 2 taken out of the game while the pause menu is up, an online friend who left or a co-op
+            // switched off: the menu stays, and is Player 1's from here: PauseTitle gives him its title and items)
+            LOGI(g_second_object ? "coop: the game goes on" : "coop: the pause menu is one player's now (Player 2 is out)");
         }
-        game_menu::PauseTitle(ctx, g_pauser.load());
+        // Player 2's pause menu, and he cannot use it: his controller is gone (split screen), or nothing has come
+        // from his PC for two seconds (online: a line that stalled, a PC that froze or went to sleep; ten seconds
+        // of that and he is out of the game). Until 2026-12-23 the menu stayed his: nobody could use it, in split
+        // screen for good, the game stood still until his controller came back. Now it is Player 1's from then on
+        // (pad.cpp hands the game controller 1 again, the title says so, his own items come back) and stays his.
+        if (g_pauser.load() != 2) g_take_now = false;
+        else if (g_take_now.exchange(false)) {
+            g_pauser = 1;
+            LOGR("coop: Player 2's pause menu is Player 1's now: Player 1 held START for two seconds");
+        }
+        if (g_pauser.load() == 2) {
+            using Clock = std::chrono::steady_clock;
+            static Clock::time_point gone_since{};
+            bool online = RemoteIn();
+            bool gone = online ? game_net::FriendQuiet() >= 2000 : !g_pad2_raw.connected;
+            Clock::time_point now = Clock::now();
+            if (!gone) gone_since = {};
+            else if (gone_since == Clock::time_point{}) gone_since = now;
+            if (gone && (online || now - gone_since >= std::chrono::milliseconds(1000))) {
+                gone_since = {};
+                g_pauser = 1;
+                LOGR("coop: Player 2's pause menu is Player 1's now: %s", online ? "nothing has come from Player 2's PC for two seconds" : "controller 2 is gone");
+            }
+        }
+        game_menu::PauseTitle(ctx, g_pauser.load(), timer && (flags & 1) && (flags & 0x4000));
     }
     if (g_teleport2.exchange(false) && g_second_object && !g_one_view && !g_cab) {
         BesideFirst(ctx);
@@ -3401,9 +3596,9 @@ void Frame(X86Context& ctx) {
             uint32_t view = kernel::R32(kViewPointer), cameras = view ? kernel::R32(view + kViewCameras) : 0;
             uint32_t cams[2] = {cameras, ViewCamera2()};
             uint32_t partner[2] = {g_second_object, g_player_object};
-            float shape = game_view::Aspect() * 0.5f;
             for (int v = 0; v < 2; v++) {
                 float x = -1, y = -1;
+                float shape = g_laid.stack ? game_view::AspectOf(v) : game_view::Aspect() * 0.5f;
                 uint32_t eye = cams[v] && mem::Spans(cams[v], 0x284) ? kernel::R32(cams[v] + 0xA0) : 0;
                 float distance = eye ? ReadF(cams[v] + 0x280) : 0;
                 bool shown = !g_down_until && !g_cab;  // (Player 2 is out of sight while he is down, and sees nothing himself; nor on the truck ride: "i also saw the orange marker when there shouldnt be one", the owner, 2026-11-30)
@@ -3632,7 +3827,7 @@ void Frame(X86Context& ctx) {
             for (auto& [key, w] : g_written)
                 LOGI("coop trace: method %06X of player %u wrote global %08X in %u frames (last %08X -> %08X)", uint32_t(key >> 40),
                      uint32_t(key >> 32) & 0xFF, uint32_t(key), w.times, w.before, w.after);
-            logx::Flush();
+            logx::Push();
         }
     }
     if (g_frames == 1500 && g_player) {  // in play by then in a level started directly
@@ -4104,6 +4299,27 @@ X86_FUNC(sub_001B83E0) {
         game_coop::g_doubles_fresh = false;
         PinDoubles(ctx);
     }
+    // How this frame is laid out is settled here, before anything of it is drawn, and the runtime is told with the
+    // frame (gpu::g_frame_layout). A split screen's rectangles are set where the state changes (SplitOn, Views) and
+    // are found as they should be. Stacked views also give way to one view while the game's time is stopped (Rects):
+    // that is seen here, in the frame the time stops in, so no frame has a menu over two stacked views.
+    {
+        bool stack = StackWanted();
+        if (ViewCamera2()) {
+            bool two = !g_one_view && !(stack && !TimeRuns());
+            if (!g_laid.set || g_laid.stack != stack || g_laid.two != two) Rects(ctx);
+        } else if (g_laid.set || g_laid.stack != stack) {
+            NoSecondView();
+        }
+        g_laid_new = g_laid.fresh;
+        g_laid.fresh = false;
+        g_loops++;
+        gpu::g_frame_layout = BothDrawn() ? (g_laid.stack ? 1u : 2u) : 0u;
+        static const bool trace = std::getenv("S2_LAYOUT_TRACE") != nullptr;  // tests: each frame that is laid out another way
+        if (trace && g_laid_new)
+            LOGI("layout trace: frame %llu is laid out %s (one view wanted by a scene: %d, the game's time runs: %d)", (unsigned long long)g_frames,
+                 !ViewCamera2() ? "as one picture, no second view" : !BothDrawn() ? "as one picture" : g_laid.stack ? "stacked" : "side by side", int(g_one_view), int(TimeRuns()));
+    }
     __imp__sub_001B83E0(ctx, base);
 }
 
@@ -4113,7 +4329,7 @@ X86_FUNC(sub_001BB8C0) {
     if (game_coop::g_no_texture && kernel::R32(ctx.ecx + game_coop::kVcTexture) == game_coop::g_no_texture) {
         kernel::W32(ctx.ecx + game_coop::kVcTexture, 0);
         LOGI("coop: Player 2's view camera %08X ends", ctx.ecx);
-        game_view::SetSplit(false);
+        game_coop::NoSecondView();
     }
     __imp__sub_001BB8C0(ctx, base);
 }
@@ -4177,12 +4393,10 @@ COOP_VIEWUSE(00045C80)
 // left half, then Player 2's in the right half with him as the player and his values pulled with no time passing.
 // With the game paused (a menu is up) the 2D is drawn once, across the whole picture.
 namespace game_coop {
-// The timer's flags (+0xA0) are 0x1080 in play and 0x5081 with the pause menu up: bit 0 stops the game's time
-// (0x18F720), and it is the mark used here for "a menu has the screen". (This read `& 2` until 2026-11-25, a bit
-// that is never set: the pause menu was drawn in both halves, squeezed and on top of itself.)
-constexpr uint32_t kTimer = 0x384B78, kTimerFlags = 0xA0, kTimeStopped = 1;
-
+// (the timer's flag for "the game's time is stopped", the mark for "a menu has the screen": TimeRuns, above)
 bool TwoLayers() {
+    // (stacked views: as the frame was laid out, which went by the same mark when its drawing began)
+    if (g_laid.set && g_laid.stack) return g_second && StackedNow();
     uint32_t timer = kernel::R32(kTimer);
     return g_second && ViewCamera2() && !g_one_view && timer && !(kernel::R32(timer + kTimerFlags) & kTimeStopped);
 }
@@ -4220,6 +4434,9 @@ bool g_flash_inside = false;      // a screen flash is being drawn into a half b
 //   - Two views side by side: a Player's own flash goes into his half only (the runtime puts the whole-picture
 //     draw onto the half: gpu::g_flat2d.half with cover). The game's own stay across the whole frame, but for the
 //     pictures of the creature form, which go to the player who is the creature (RagePictureHalf).
+//   - Two views stacked (an online game): each view is a whole picture of its own, so what is the whole frame's
+//     is drawn twice, once over each view. With the game's time stopped the frame is one picture, Player 1's view
+//     (WholeForPause): what is Player 2's alone is left out of it.
 //   S2_COOP_FLASH_ALL=1: as the game has it (tests)
 namespace game_coop {
 // 1 or 2: the entry is that Player's own flash; 0: the game's
@@ -4256,6 +4473,26 @@ X86_FUNC(sub_001131F0) {
             gpu::g_flat2d.half = 0;
             return;
         }
+        if (!all && !g_flash_inside && StackedNow()) {  // the whole frame's, over two stacked views: once over each
+            uint32_t manager = ctx.ecx, index = kernel::R32(ctx.esp + 4);
+            static bool said = false;
+            if (!said) said = true, LOGI("coop: a screen flash that is the whole frame's is drawn over each of the two stacked views");
+            gpu::g_flat2d.cover = true;
+            g_flash_inside = true;
+            {
+                X86Context before = ctx;
+                gpu::g_flat2d.half = 1;
+                ctx.ecx = manager;
+                kernel::CallGuest(ctx, 0x1131F0, {index});
+                ctx = before;
+            }
+            gpu::g_flat2d.half = 2;
+            __imp__sub_001131F0(ctx, base);
+            g_flash_inside = false;
+            gpu::g_flat2d.cover = false;
+            gpu::g_flat2d.half = 0;
+            return;
+        }
         __imp__sub_001131F0(ctx, base);
         return;
     }
@@ -4263,6 +4500,10 @@ X86_FUNC(sub_001131F0) {
     if (!told[whose]) {
         told[whose] = true;
         LOGI("coop: Player %d's own screen flash (when he is hurt) is drawn for him only, in his half of the screen", whose);
+    }
+    if (whose == 2 && WholeForPause()) {  // (the frame is Player 1's view: Player 2's flash is not in it)
+        kernel::Return(ctx, 0, 1);
+        return;
     }
     if (!TwoLayers()) {  // a menu has the screen: as the game has it
         __imp__sub_001131F0(ctx, base);
@@ -4631,7 +4872,7 @@ int RagePictureHalf(uint32_t manager, uint32_t index) {
     if (mask) g_rage_last[set] = mask;
     else if (RageMask(set, false)) return 3;  // (the generator is kept going for a player who is still changing: nobody's yet)
     else mask = g_rage_last[set];  // (the last ones fade while he changes back)
-    return mask == 1 || mask == 2 ? mask : 0;
+    return mask == 1 || mask == 2 ? HalfNow(mask) : 0;
 }
 // the half a colour layer is drawn for (0: the whole frame)
 int LayerHalf(uint32_t layer) {
@@ -4641,23 +4882,26 @@ int LayerHalf(uint32_t layer) {
         // (a story moment's: the whole frame's. Or the layer of a creature whose way in was not seen: his.)
         int unseen = UnseenCreature();
         if (unseen >= 0) g_rage_last[layer] = unseen + 1;
-        else if (g_rage_last.count(layer) && mem::Spans(layer, 0x20) && kernel::R32(layer + 0x14) == 5) return g_rage_last[layer];  // (going: still his)
-        return unseen >= 0 ? unseen + 1 : 0;
+        else if (g_rage_last.count(layer) && mem::Spans(layer, 0x20) && kernel::R32(layer + 0x14) == 5) return HalfNow(g_rage_last[layer]);  // (going: still his)
+        return unseen >= 0 ? HalfNow(unseen + 1) : 0;
     }
     int mask = RageMask(it->second, false);
     if (mask) g_rage_last[layer] = mask;  // (kept while it goes, after the last of them has begun to change back)
     else mask = g_rage_last[layer];
-    return mask == 1 || mask == 2 ? mask : 0;
+    return mask == 1 || mask == 2 ? HalfNow(mask) : 0;
 }
 // the half the blur of a change is for (0: the whole frame)
 int BlurHalf() {
     static int last = 0;
     static uint64_t last_frame = 0;
+    // (Stacked views, and this frame is the first one laid out as it is: the frame before, which the blur lays over
+    // this one, has its views in other places. Left out for this one frame.)
+    if (g_laid_new && g_laid.stack) return 3;
     if (VisionOff() || !TwoViews() || g_rage_managers.empty()) return 0;
     int mask = (Form(g_player) ? 1 : 0) | (Form(g_second) ? 2 : 0);  // (any part of the change, in or out)
     if (mask) last = mask, last_frame = Ticks60();
     else if (Ticks60() - last_frame < 90) mask = last;  // (it goes on for a moment after the change: a second and a half)
-    return mask == 1 || mask == 2 ? mask : 0;
+    return mask == 1 || mask == 2 ? HalfNow(mask) : 0;
 }
 // Once a frame, with the players found (Frame).
 void VisionStep(X86Context& ctx) {
@@ -7675,16 +7919,16 @@ void Fonts() {
 // pistol), in the 640 x 480 layout of a half: the box from 525 to 553 across and 39 to 56 down, its number's digits
 // half its height, 2.7 from its left edge; the rounds end 2 short of the box. A shotgun's are red shells with a
 // brass base, 8.1 apart, 5.6 wide, 40.5 to 60.6 down; the others' silver rounds, 4.8 apart, 2.7 wide, 39 to 57 down.
-void AmmoOfSecond(ImDrawList* draw, float left, float top, float vw, float vh) {
+// Where his view is on the screen, or in the joined player's own picture, the runtime says (gpu::g_view_layer).
+void AmmoOfSecond(const gpu::ViewLayer& layer) {
     int rounds = g_ammo2_rounds.load(), clip = g_ammo2_clip.load(), more = g_ammo2_more.load();
     bool shells = g_ammo2_shells.load() != 0;
-    if (rounds < 0 || clip <= 0) return;
-    constexpr float kOverscan = 2.0f, kRows = 480.0f - 2 * kOverscan;
-    float down = gpu::g_flat2d.half_sy, across = gpu::g_flat2d.half_sx;
-    // (the right half's layout: put into the half as the runtime puts the game's 2D, xdk/d3d8.cpp ForDraw)
-    auto X = [&](float lx) { return left + (320.0f + 160.0f * (1.0f - across) + lx * 0.5f * across) / 640.0f * vw; };
-    auto Y = [&](float ly) { return top + (ly * down - kOverscan) / kRows * vh; };
-    float edge = std::max(1.0f, std::round(vh / 800.0f));
+    if (rounds < 0 || clip <= 0 || !layer.list) return;
+    ImDrawList* draw = layer.list;
+    // (his view's layout: put into the view as the runtime puts the game's 2D, xdk/d3d8.cpp ForDrawFlat)
+    auto X = [&](float lx) { return layer.X(lx); };
+    auto Y = [&](float ly) { return layer.Y(ly); };
+    float edge = std::max(1.0f, std::round(layer.rows / 800.0f));
     // the box with the number
     int total = std::clamp(rounds + std::max(more, 0), 0, 9999);
     char text[8];
@@ -7725,16 +7969,16 @@ void AmmoOfSecond(ImDrawList* draw, float left, float top, float vw, float vh) {
 
 void Ui(double) {
     if (!SplitActive() || g_stopped_now) return;
-    float left = gpu::g_picture[0].load(), top = gpu::g_picture[1].load(), vw = gpu::g_picture[2].load(), vh = gpu::g_picture[3].load();
-    if (vw < 16 || vh < 16) return;
-    ImDrawList* draw = ImGui::GetForegroundDrawList();
-    AmmoOfSecond(draw, left, top, vw, vh);
+    AmmoOfSecond(gpu::g_view_layer[1]);
     for (int view = 0; view < 2; view++) {
+        // (each view's own layer: a half of the window; with stacked views the window for Player 1's and the joined
+        // player's picture for Player 2's. None while the frame shown is one picture.)
+        const gpu::ViewLayer& layer = gpu::g_view_layer[view];
         float ax = gpu::g_partner_arrow[view].x.load(), ay = gpu::g_partner_arrow[view].y.load();
-        if (ax < 0) continue;
-        float x0 = left + vw * 0.5f * float(view), width = vw * 0.5f;
-        float cx = x0 + std::clamp(ax, 0.03f, 0.97f) * width, tip = top + std::clamp(ay, 0.06f, 0.97f) * vh;
-        float h = vh / 48.0f, w = h * 0.95f, edge = std::max(1.5f, vh / 540.0f);
+        if (ax < 0 || !layer.list) continue;
+        ImDrawList* draw = layer.list;
+        float cx = layer.x + std::clamp(ax, 0.03f, 0.97f) * layer.w, tip = layer.y + std::clamp(ay, 0.06f, 0.97f) * layer.h;
+        float h = layer.rows / 48.0f, w = h * 0.95f, edge = std::max(1.5f, layer.rows / 540.0f);
         ImVec2 a(cx - w, tip - h), b(cx + w, tip - h), c(cx, tip);
         // (the dark edge is a line around it, not a larger triangle under it: under a see-through orange that
         // would make the orange muddy)
@@ -7987,21 +8231,8 @@ int g_skin_char = 0;            // ... and which character it wears (1 Blackmore
 // time his model is drawn with them, and kept in textures\replacement\player2 beside the program: nothing of the
 // game's art is in the program. The textures are known by the name the texture dumps give them.
 constexpr uint64_t kTrousers = 0x9bda0bdae0112ab5ull, kTankTop = 0x6011d07b0583df74ull;
-void Outfit(const gpu::State& s) {
-    static std::map<uint32_t, uint64_t> seen;  // texture data address -> its first bytes when it was looked at
-    static const bool off = std::getenv("S2_COOP_NO_OUTFIT") != nullptr;
-    gpu::TextureDesc d;
-    if (off || !s.textures[0] || !gpu::Describe(s.textures[0], d) || d.width != 256 || d.height != 256) return;
-    const gpu::FormatInfo& fi = gpu::Format(d.format);
-    if (fi.host != gpu::Host::BC1 || !mem::Spans(d.data, 32768)) return;
-    const uint8_t* guest = static_cast<const uint8_t*>(kernel::HostPtr(d.data));
-    uint64_t first;
-    std::memcpy(&first, guest + 4096, 8);
-    auto it = seen.find(d.data);
-    if (it != seen.end() && it->second == first) return;
-    seen[d.data] = first;
-    uint64_t key = gpu::texturedumper::KeyOf(d, fi, guest, nullptr);
-    if (key != kTrousers && key != kTankTop) return;
+// (blocks: the texture as DXT1 blocks, two 565 colours and 16 two-bit picks each)
+void OutfitImage(uint64_t key, std::vector<uint8_t> blocks, uint32_t pitch) {
     namespace fs = std::filesystem;
     fs::path dir = app::ExeDir() / "textures" / "replacement" / "player2";
     char name[64];
@@ -8015,11 +8246,6 @@ void Outfit(const gpu::State& s) {
     std::snprintf(name, sizeof name, "256x256_%016llx_coop4.dds", (unsigned long long)key);
     std::error_code ec;
     if (fs::exists(dir / name, ec)) return;
-    // DXT1 blocks: two 565 colours and 16 two-bit picks
-    std::vector<uint8_t> blocks;
-    uint32_t pitch = 0;
-    gpu::DecodeLevel(d, 0, 0, guest, nullptr, blocks, pitch);
-    if (pitch < 64 * 8 || blocks.size() < size_t(pitch) * 64) return;
     std::vector<uint8_t> file(128 + 256 * 256 * 4, 0);
     auto put = [&](size_t at, uint32_t v) { std::memcpy(&file[at], &v, 4); };
     put(0, 0x20534444), put(4, 124), put(8, 0x100F), put(12, 256), put(16, 256), put(20, 256 * 4);  // "DDS ", caps, height, width, pitch
@@ -8066,13 +8292,39 @@ void Outfit(const gpu::State& s) {
             }
         }
     fs::create_directories(dir, ec);
-    std::ofstream(dir / name, std::ios::binary).write(reinterpret_cast<const char*>(file.data()), std::streamsize(file.size()));
+    fs::path part = dir / name;  // (under another name until it is whole: the pack may list its folder meanwhile)
+    part += L".part";
+    std::ofstream(part, std::ios::binary).write(reinterpret_cast<const char*>(file.data()), std::streamsize(file.size()));
+    fs::rename(part, dir / name, ec);
     // (The first game after this change logs "texture pack: ..._coop3.dds did not load" once for each image: the
     // draw that follows asks for the old image before the pack lists its folder again, about half a second later.
     // He is drawn in the game's own colours for that half second. Harmless, and only once.)
     std::filesystem::remove(blue, gone);
     LOGR("coop: Player 2's outfit: %s made from the game's own texture, in %s", key == kTrousers ? "olive trousers" : "dirty grey tank top",
          dir.string().c_str());
+}
+void Outfit(const gpu::State& s) {
+    static std::map<uint32_t, uint64_t> seen;  // texture data address -> its first bytes when it was looked at
+    static const bool off = std::getenv("S2_COOP_NO_OUTFIT") != nullptr;
+    gpu::TextureDesc d;
+    if (off || !s.textures[0] || !gpu::Describe(s.textures[0], d) || d.width != 256 || d.height != 256) return;
+    const gpu::FormatInfo& fi = gpu::Format(d.format);
+    if (fi.host != gpu::Host::BC1 || !mem::Spans(d.data, 32768)) return;
+    const uint8_t* guest = static_cast<const uint8_t*>(kernel::HostPtr(d.data));
+    uint64_t first;
+    std::memcpy(&first, guest + 4096, 8);
+    auto it = seen.find(d.data);
+    if (it != seen.end() && it->second == first) return;
+    seen[d.data] = first;
+    uint64_t key = gpu::texturedumper::KeyOf(d, fi, guest, nullptr);
+    if (key != kTrousers && key != kTankTop) return;
+    std::vector<uint8_t> blocks;
+    uint32_t pitch = 0;
+    gpu::DecodeLevel(d, 0, 0, guest, nullptr, blocks, pitch);
+    if (pitch < 64 * 8 || blocks.size() < size_t(pitch) * 64) return;
+    // (looking for the images and writing them is a thread's work: this is the moment Player 2 comes in, and the game
+    // would stand still for as long as a slow disk does)
+    std::thread(OutfitImage, key, std::move(blocks), pitch).detach();
 }
 uint32_t DrawVariant(X86Context& ctx, const gpu::State& s) {
     {   // the detail record: what each view drew this frame (see DetailFrame)

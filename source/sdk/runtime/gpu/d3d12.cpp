@@ -16,12 +16,15 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <deque>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -45,6 +48,124 @@ using Microsoft::WRL::ComPtr;
 namespace gpu {
 
 namespace {
+
+// [local change, The Suffering: Ties That Bind] The compiled shaders that are kept in shader_cache beside the exe, named by
+// the hash of their source (with the entry point and profile) and the source's length. The game makes its shaders as
+// it first draws with them, and compiling one holds the frame for tens of milliseconds: a five-minute run of chapter 1
+// had 21 seconds below 60 fps for 33 shaders. A kept one is there in well under a millisecond, so only the first time a
+// shader is ever seen costs a frame.
+//
+// The renderer itself opens no file while the game is played: a thread of the cache's own reads all of them into memory
+// as the game starts (a few megabytes) and writes the new ones. The renderer used to open a shader's file when it first
+// drew with it, and in a test game of 2026-12-24 the host stood still for 40 seconds inside one draw, because the PC's
+// disk did (every program's threads that opened a file waited as long). Until all of them are read, in the first
+// moments of a start, a shader is looked for on the disk by the renderer as before.
+//
+// Tests: XBE_TEST_SHADERS_ASBEFORE=1: as it was. XBE_TEST_SHADER_DISK=<second>:<ms>: from that second of the session on
+// every file of the cache takes so long to open, whoever opens it.
+class ShaderFiles {
+public:
+    explicit ShaderFiles(std::filesystem::path dir) : dir_(std::move(dir)) {
+        std::error_code ec;
+        std::filesystem::create_directories(dir_, ec);
+        if (!AsBefore()) std::thread([this] { Run(); }).detach();
+    }
+    ComPtr<ID3DBlob> Find(const std::string& name) {
+        std::vector<uint8_t> read;
+        const std::vector<uint8_t>* bytes = nullptr;
+        bool all;
+        {
+            std::lock_guard<std::mutex> lock(lock_);
+            all = all_read_;
+            // (nothing is taken out of the list, and nothing put in once it is complete)
+            if (auto it = kept_.find(name); it != kept_.end()) bytes = &it->second;
+        }
+        if (!bytes && !all) read = Read(dir_ / name), bytes = &read;
+        ComPtr<ID3DBlob> code;
+        if (!bytes || bytes->empty() || FAILED(D3DCreateBlob(bytes->size(), &code))) return nullptr;
+        std::memcpy(code->GetBufferPointer(), bytes->data(), bytes->size());
+        return code;
+    }
+    void Keep(const std::string& name, ID3DBlob* code) {
+        const auto* p = static_cast<const uint8_t*>(code->GetBufferPointer());
+        std::vector<uint8_t> bytes(p, p + code->GetBufferSize());
+        if (AsBefore()) return Save(name, bytes);
+        {
+            std::lock_guard<std::mutex> lock(lock_);
+            fresh_.emplace_back(name, std::move(bytes));
+        }
+        wake_.notify_one();
+    }
+
+private:
+    static bool AsBefore() {
+        static const bool v = std::getenv("XBE_TEST_SHADERS_ASBEFORE") != nullptr;
+        return v;
+    }
+    static void TestDisk() {
+        static const char* v = std::getenv("XBE_TEST_SHADER_DISK");
+        const char* colon = v ? std::strchr(v, ':') : nullptr;
+        if (colon && logx::Seconds() > std::atof(v)) std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(colon + 1)));
+    }
+    static std::vector<uint8_t> Read(const std::filesystem::path& path) {
+        std::vector<uint8_t> bytes;
+        TestDisk();
+        if (FILE* f = _wfopen(path.c_str(), L"rb")) {
+            std::fseek(f, 0, SEEK_END);
+            long size = std::ftell(f);
+            std::fseek(f, 0, SEEK_SET);
+            if (size > 0) {
+                bytes.resize(size_t(size));
+                if (std::fread(bytes.data(), 1, bytes.size(), f) != bytes.size()) bytes.clear();
+            }
+            std::fclose(f);
+        }
+        return bytes;
+    }
+    // written beside its final name and moved there whole, so a run that is stopped leaves no half file
+    void Save(const std::string& name, const std::vector<uint8_t>& bytes) {
+        std::filesystem::path path = dir_ / name, part = path;
+        part += L".part";
+        TestDisk();
+        if (FILE* f = _wfopen(part.c_str(), L"wb")) {
+            bool ok = std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
+            ok = std::fclose(f) == 0 && ok;
+            std::error_code ec;
+            if (ok) std::filesystem::rename(part, path, ec);
+            if (!ok || ec) std::filesystem::remove(part, ec);
+        }
+    }
+    void Run() {
+        const double begun = logx::Seconds();
+        std::unordered_map<std::string, std::vector<uint8_t>> found;
+        size_t total = 0;
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(dir_, ec), end; !ec && it != end; it.increment(ec)) {
+            if (it->path().extension() != L".cso") continue;
+            std::vector<uint8_t> bytes = Read(it->path());
+            total += bytes.size();
+            if (!bytes.empty()) found.emplace(it->path().filename().string(), std::move(bytes));
+        }
+        LOGI("d3d12: %zu compiled shaders of before are in memory (%.1f MB, read in %.0f ms)", found.size(), double(total) / 1048576.0, (logx::Seconds() - begun) * 1000.0);
+        std::unique_lock<std::mutex> lock(lock_);
+        kept_ = std::move(found);
+        all_read_ = true;
+        for (;;) {
+            wake_.wait(lock, [this] { return !fresh_.empty(); });
+            auto [name, bytes] = std::move(fresh_.front());
+            fresh_.pop_front();
+            lock.unlock();
+            Save(name, bytes);
+            lock.lock();
+        }
+    }
+    const std::filesystem::path dir_;
+    std::mutex lock_;
+    std::condition_variable wake_;
+    std::unordered_map<std::string, std::vector<uint8_t>> kept_;
+    std::deque<std::pair<std::string, std::vector<uint8_t>>> fresh_;
+    bool all_read_ = false;
+};
 
 constexpr int kFrames = 3;
 constexpr uint64_t kStaleFrames = 8;  // frames a target may go unused and still be read back
@@ -663,11 +784,53 @@ private:
         float x0, y0, x1, y1, health;
         bool blue;
         bool meter = false;  // the insanity meter (its own strips), not a health bar
+        ImDrawList* list = nullptr;  // the layer it is drawn in: the window's, or the joined player's picture's
+        float edge = 1;              // its dark edge, when it is drawn in plain colours
     };
     std::vector<HudBar> hud_bars_;
     Tex hud_art_tex_;
     uint32_t hud_art_made_ = 0;  // g_hud_art.ready the GPU copy was made at
     uint32_t ui_inc_ = 0;
+    // [local change, The Suffering: Ties That Bind] two views in one frame: each view's own layer (g_view_layer)
+    void SetViewLayers();
+    D3D12_VIEWPORT pic_{};          // where BlitFrame put the title's picture in the window this frame
+    bool pic_on_ = false;           // ... it put one
+    bool bars_on_ = false;          // the views' bars are shown this frame (the title's g_split_divider)
+    ImDrawList* bar_list_[2] = {};  // the layer each view's bars go into this frame (null: none)
+    // ... and the joined player's picture (g_friend): made from the frame in FriendBlit, its view's layer drawn over it
+    // with the UI (RenderUi), copied out in FriendSend and handed to the sink by FriendThread when the GPU is done
+    void FriendBlit(Target& t);
+    void FriendSend();
+    void FriendThread();
+    void JoinUpload();
+    void BlitJoin();
+    struct FriendWork {
+        ComPtr<ID3D12Resource> rb;  // the read back buffer the picture is copied into
+        int slot = -1;
+        uint64_t fence = 0;         // done when the GPU has passed this
+        uint32_t w = 0, h = 0, pitch = 0, views = 0;
+        uint64_t made_us = 0;
+        uint32_t tag = 0;
+    };
+    static constexpr int kFriendSlots = 4;
+    ComPtr<ID3D12Resource> friend_tex_;  // the picture, BGRA
+    D3D12_RESOURCE_STATES friend_state_ = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    uint32_t friend_w_ = 0, friend_h_ = 0;
+    bool friend_now_ = false;            // this frame has one
+    D3D12_VIEWPORT friend_pic_{};        // where the frame's part is in it
+    std::unique_ptr<ImDrawList> friend_list_;  // the second view's layer, in the picture's own pixels
+    ComPtr<ID3D12Resource> friend_rb_[kFriendSlots];
+    uint64_t friend_rb_bytes_[kFriendSlots] = {};
+    std::atomic<bool> friend_busy_[kFriendSlots] = {};
+    std::mutex friend_lock_;
+    std::condition_variable friend_wake_;
+    std::deque<FriendWork> friend_work_;
+    bool friend_thread_ = false;
+    // ... and on the joined player's side the picture that came, shown in the window in the frame's place
+    ComPtr<ID3D12Resource> join_tex_;
+    D3D12_RESOURCE_STATES join_state_ = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    uint32_t join_w_ = 0, join_h_ = 0, join_serial_ = 0;
+    bool join_now_ = false;
     void ReleaseOldTextures();
     void ResetFrame();
     void CountFps();
@@ -884,7 +1047,9 @@ bool D3D12Backend::Init(uint32_t width, uint32_t height) {
     if (!CreateRootSignature()) return false;
     CreateFrames();
     CreateGammaLut();
-    ImGui_ImplDX12_Init(dev_.Get(), kFrames, DXGI_FORMAT_B8G8R8A8_UNORM, ui_heap_.Get(),
+    // [local change, The Suffering: Ties That Bind] twice the frames in flight: a frame can draw two layers (the
+    // window's, and the one over the joined player's picture), and each draw takes the next set of its buffers
+    ImGui_ImplDX12_Init(dev_.Get(), kFrames * 2, DXGI_FORMAT_B8G8R8A8_UNORM, ui_heap_.Get(),
                         ui_heap_->GetCPUDescriptorHandleForHeapStart(), ui_heap_->GetGPUDescriptorHandleForHeapStart());
     LoadSettings();
     Begin();
@@ -975,7 +1140,7 @@ void D3D12Backend::CreateBackBufferViews() {
 void D3D12Backend::CreateHeaps() {
     srv_inc_ = CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kSrvCount, true, srv_heap_);
     smp_inc_ = CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, kSamplerCount, true, smp_heap_);
-    rtv_inc_ = CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kRtvCount + kFrames, false, rtv_heap_);
+    rtv_inc_ = CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kRtvCount + kFrames + 1, false, rtv_heap_);  // (the last: the joined player's picture)
     dsv_inc_ = CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE_DSV, kDsvCount, false, dsv_heap_);
     ui_inc_ = CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 2, true, ui_heap_);  // (ImGui's font, and the HUD bar art)
     for (uint32_t i = kRtvCount; i-- > 0;) free_rtv_.push_back(i);
@@ -1541,32 +1706,14 @@ ID3DBlob* D3D12Backend::Compile(const std::string& src, const char* entry, const
     if (it != blobs_.end()) return it->second.Get();
     ComPtr<ID3DBlob> code;
     ComPtr<ID3DBlob> err;
-    // [local change, The Suffering: Ties That Bind] Compiled shaders are kept in shader_cache beside the exe, named
-    // by the hash of their source (with the entry point and profile) and the source's length. The game makes its
-    // shaders as it first draws with them, and compiling one holds the frame for tens of milliseconds: a
-    // five-minute run of chapter 1 had 21 seconds below 60 fps for 33 shaders. A cached one loads in well under a
-    // millisecond, so only the first time a shader is ever seen costs a frame.
-    static const std::filesystem::path cache_dir = [] {
-        std::filesystem::path dir = app::ExeDir() / "shader_cache";
-        std::error_code ec;
-        std::filesystem::create_directories(dir, ec);
-        return dir;
-    }();
+    // [local change, The Suffering: Ties That Bind] the compiled shaders of before (ShaderFiles, above; it lives as long as
+    // the program: its thread uses it)
+    static ShaderFiles& files = *new ShaderFiles(app::ExeDir() / "shader_cache");
     char name[48];
     std::snprintf(name, sizeof name, "%016llx_%zx.cso", static_cast<unsigned long long>(hash), src.size());
-    std::filesystem::path cached = cache_dir / name;
-    if (FILE* f = _wfopen(cached.c_str(), L"rb")) {
-        std::fseek(f, 0, SEEK_END);
-        long size = std::ftell(f);
-        std::fseek(f, 0, SEEK_SET);
-        if (size > 0 && SUCCEEDED(D3DCreateBlob(size_t(size), &code)) &&
-            std::fread(code->GetBufferPointer(), 1, size_t(size), f) != size_t(size))
-            code.Reset();
-        std::fclose(f);
-        if (code) {
-            blobs_[hash] = code;
-            return code.Get();
-        }
+    if (code = files.Find(name); code) {
+        blobs_[hash] = code;
+        return code.Get();
     }
     PerfScope perf_compile{g_perf.compile};
     g_perf.shaders++;
@@ -1578,16 +1725,7 @@ ID3DBlob* D3D12Backend::Compile(const std::string& src, const char* entry, const
         blobs_[hash] = nullptr;
         return nullptr;
     }
-    // written beside its final name and moved there whole, so a run that is stopped leaves no half file
-    std::filesystem::path part = cached;
-    part += L".part";
-    if (FILE* f = _wfopen(part.c_str(), L"wb")) {
-        bool ok = std::fwrite(code->GetBufferPointer(), 1, code->GetBufferSize(), f) == code->GetBufferSize();
-        std::fclose(f);
-        std::error_code ec;
-        if (ok) std::filesystem::rename(part, cached, ec);
-        if (!ok || ec) std::filesystem::remove(part, ec);
-    }
+    files.Keep(name, code.Get());
     blobs_[hash] = code;
     return code.Get();
 }
@@ -3547,8 +3685,13 @@ void D3D12Backend::BlitFrame(Target& t, D3D12_CPU_DESCRIPTOR_HANDLE rh) {
     // there, and the frame's edge carries whatever was left. Two pixels of the 640 x 480 picture are cropped all round.
     constexpr float kOverscan = 2.0f;
     float uv[4] = {kOverscan / 640.0f, kOverscan / 480.0f, 1 - 2 * kOverscan / 640.0f, 1 - 2 * kOverscan / 480.0f};
+    // [local change, The Suffering: Ties That Bind] two views stacked (an online game): the window's is the upper
+    // one, a whole picture of its own, with the same edge cropped where the two meet
+    bool stacked = g_frame_layout_now == 1;
+    if (stacked) uv[3] = 0.5f - 2 * kOverscan / 480.0f;
     D3D12_VIEWPORT vp{(w - vw) / 2, (h - vh) / 2, vw, vh, 0, 1};
     g_picture[0] = vp.TopLeftX, g_picture[1] = vp.TopLeftY, g_picture[2] = vw, g_picture[3] = vh;  // [local change, The Suffering: Ties That Bind]
+    pic_ = vp, pic_on_ = true;
     D3D12_RECT scissor{0, 0, LONG(bb_w_), LONG(bb_h_)};
     cl_->RSSetViewports(1, &vp);
     cl_->RSSetScissorRects(1, &scissor);
@@ -3559,8 +3702,10 @@ void D3D12Backend::BlitFrame(Target& t, D3D12_CPU_DESCRIPTOR_HANDLE rh) {
     // (a row not drawn, blurs that sample past their half, left over from the frame before): two rows each side of
     // the middle are covered by a dark bar, as a split screen divides its views
     int split = g_split_divider.load();
-    if (split > 0) {
-        g_split_divider.compare_exchange_strong(split, split - 1);
+    if (split > 0) g_split_divider.compare_exchange_strong(split, split - 1);
+    // (the views' own bars, RenderUi: while the title has the two views up as pictures of their own)
+    bars_on_ = split > 0 && g_split_vertical.load();
+    if (split > 0 && g_frame_layout_now == 2) {
         constexpr float kBarHalf = 2.0f;
         D3D12_RECT bar;
         if (g_split_vertical.load()) {  // the halves side by side: the bar down the middle
@@ -3583,75 +3728,7 @@ void D3D12Backend::BlitFrame(Target& t, D3D12_CPU_DESCRIPTOR_HANDLE rh) {
         float dark[4] = {0, 0, 0, 1};
         if (bar.right > bar.left && bar.bottom > bar.top) cl_->ClearRenderTargetView(rh, dark, 1, &bar);
     }
-    // [local change, The Suffering: Ties That Bind] Co-op health bars over the finished frame. A player's own bar is
-    // at the place and size of the title's (layout 37 to 150 across, 40 to 53 down in a 640 x 480 frame; in a split
-    // screen that frame is put into each half, see Flat2D::half). Player 1's own is the title's. Player 2's own, in
-    // his half, is drawn here, in blue. Under each player's own bar a thin one (57 to 62 down) is his partner's: blue
-    // for Player 2, the title's red for Player 1.
-    {
-        float h1 = g_first_health.load(), h2 = g_second_health.load();
-        bool halves = split > 0 && g_split_vertical.load();
-        float edge = std::max(1.0f, std::round(vh / 540.0f));
-        auto rect = [&](float l, float t, float r, float b, float red, float green, float blue) {
-            D3D12_RECT q{LONG(std::lround(l)), LONG(std::lround(t)), LONG(std::lround(r)), LONG(std::lround(b))};
-            q.left = std::max<LONG>(q.left, 0), q.top = std::max<LONG>(q.top, 0);
-            q.right = std::min<LONG>(q.right, LONG(bb_w_)), q.bottom = std::min<LONG>(q.bottom, LONG(bb_h_));
-            float colour[4] = {red, green, blue, 1};
-            if (q.right > q.left && q.bottom > q.top) cl_->ClearRenderTargetView(rh, colour, 1, &q);
-        };
-        // a bar from layout x 37 to 150 and rows top to bottom; the layout's 640 columns start at `from` (of the
-        // frame's 640) and are `part` of a frame wide; `down` scales the rows
-        // (`size`: a partner's bar is the same art, smaller)
-        auto bar = [&](float from, float part, float down, float top, float size, float health, bool blue) {
-            if (health < 0) return;
-            float rows = 480.0f - 2 * kOverscan, bottom = top + 13.0f * size;
-            float x0 = vp.TopLeftX + (from + 37.0f * part) / 640.0f * vw, x1 = vp.TopLeftX + (from + (37.0f + 113.0f * size) * part) / 640.0f * vw;
-            float y0 = vp.TopLeftY + (top * down - kOverscan) / rows * vh, y1 = vp.TopLeftY + (bottom * down - kOverscan) / rows * vh;
-            if (hud_art_made_) {  // in the title's art, drawn with the UI layer (DrawHudBars)
-                hud_bars_.push_back({x0, y0, x1, y1, std::clamp(health, 0.0f, 1.0f), blue});
-                return;
-            }
-            float filled = x0 + (x1 - x0) * std::clamp(health, 0.0f, 1.0f);
-            rect(x0 - edge, y0 - edge, x1 + edge, y1 + edge, 0.02f, 0.01f, 0.01f);
-            if (blue) {
-                rect(x0, y0, x1, y1, 0.06f, 0.14f, 0.03f);
-                if (filled > x0) rect(x0, y0, filled, y1, 0.55f, 0.86f, 0.16f);  // (lime green)
-            } else {
-                rect(x0, y0, x1, y1, 0.16f, 0.03f, 0.03f);
-                if (filled > x0) rect(x0, y0, filled, y1, 0.80f, 0.22f, 0.24f);
-            }
-        };
-        if (halves) {
-            // (each half's layout as the title's 2D goes into it, xdk/d3d8.cpp ForDraw: half as wide, squeezed by
-            // half_sx across about the half's middle, by half_sy down from the top)
-            float down = g_flat2d.half_sy, across = g_flat2d.half_sx, inset = 160.0f * (1.0f - across);
-            bar(320.0f + inset, 0.5f * across, down, 40.0f, 1.0f, h2, true);   // Player 2's own, in his half
-            // (the title's insanity meter sits right under its health bar, to about row 80 (its scratchy line is taller than the bar): the partner's bar is
-            // below that, so that it never covers the meter)
-            bar(320.0f + inset, 0.5f * across, down, 86.0f, 0.65f, h1, false);  // ... and his partner's under it
-            bar(inset, 0.5f * across, down, 86.0f, 0.65f, h2, true);             // Player 1's partner, under the title's bar and meter
-            // Player 2's insanity meter, where the title's sits under its health bar: a thin bar, its fill the pale
-            // gold of a meter filling, white once it is full (he can change form then)
-            float m2 = g_second_meter.load();
-            if (m2 >= 0) {
-                float from = 320.0f + inset, part = 0.5f * across, rows = 480.0f - 2 * kOverscan;
-                float x0 = vp.TopLeftX + (from + 37.0f * part) / 640.0f * vw, x1 = vp.TopLeftX + (from + 150.0f * part) / 640.0f * vw;
-                float y0 = vp.TopLeftY + (58.0f * down - kOverscan) / rows * vh, y1 = vp.TopLeftY + (71.0f * down - kOverscan) / rows * vh;
-                if (hud_art_made_) {  // in the title's own meter art, as Player 1's (DrawHudBars)
-                    HudBar hb{x0, y0, x1, y1, std::clamp(m2, 0.0f, 1.0f), false};
-                    hb.meter = true;
-                    hud_bars_.push_back(hb);
-                } else {
-                float filled = x0 + (x1 - x0) * std::clamp(m2, 0.0f, 1.0f);
-                bool full = m2 >= 0.999f;
-                rect(x0 - edge, y0 - edge, x1 + edge, y1 + edge, 0.02f, 0.01f, 0.01f);
-                rect(x0, y0, x1, y1, 0.12f, 0.10f, 0.06f);
-                if (filled > x0) rect(x0, y0, filled, y1, full ? 0.97f : 0.86f, full ? 0.97f : 0.74f, full ? 0.92f : 0.36f);
-                }
-            }
-        }
-        // (the arrows above the partners' heads are drawn smooth in the ImGui layer: the title's GameInfo::ui)
-    }
+    // (the views' bars and the arrows above the partners' heads are drawn with the UI layer: RenderUi)
 }
 
 // [local change, The Suffering: Ties That Bind] The title's health bar strips out of its HUD texture, when the game
@@ -3718,8 +3795,54 @@ void D3D12Backend::NoteHudArt(const TextureDesc& d, const uint8_t* guest) {
     LOGR("co-op bars: the title's health bar art is taken from its HUD texture (%u)", n);
 }
 
-// The bars BlitFrame listed, in that art: the empty bar, and over it the filled strip up to the health. The GPU copy
-// of the art is made here, the first time and when the art was taken anew.
+// [local change, The Suffering: Ties That Bind] Which views have a layer of their own in this frame, and where
+// (gpu::g_view_layer): for the views' bars (DrawHudBars) and the title's own drawing (GameInfo::ui). Inside the UI
+// frame.
+void D3D12Backend::SetViewLayers() {
+    for (int v = 0; v < 2; v++) g_view_layer[v] = {}, bar_list_[v] = nullptr;
+    constexpr float kOverscan = 2.0f;
+    if (g_frame_layout_now == 0) return;  // one picture: no view has a layer of its own
+    if (g_frame_layout_now == 2) {
+        // Two views side by side are both in the window: the title's 640 x 480 layout goes into each half as its 2D
+        // does (xdk/d3d8.cpp ForDrawFlat: half as wide, squeezed by the view's sx across about the half's middle,
+        // by its sy down from the top).
+        if (!pic_on_) return;
+        float px = pic_.TopLeftX, py = pic_.TopLeftY, pw = pic_.Width, ph = pic_.Height;
+        constexpr float kRows = 480.0f - 2 * kOverscan;
+        for (int v = 0; v < 2; v++) {
+            ViewLayer& l = g_view_layer[v];
+            float sx = g_views.sx[v], sy = g_views.sy[v];
+            l.list = ImGui::GetForegroundDrawList();
+            l.xa = px + pw * (0.5f * float(v) + 0.25f * (1.0f - sx)), l.xb = pw * 0.5f * sx / 640.0f;
+            l.ya = py - kOverscan / kRows * ph, l.yb = sy / kRows * ph;
+            l.x = px + 0.5f * float(v) * pw, l.y = py, l.w = pw * 0.5f, l.h = ph, l.rows = ph;
+            if (bars_on_) bar_list_[v] = ImGui::GetBackgroundDrawList();
+        }
+        return;
+    }
+    // Two views stacked: each is a whole picture of its own, 640 x 240 of the frame with the edge cropped all
+    // round (BlitFrame, FriendBlit). The first is the window's, the second the joined player's.
+    auto whole = [&](int v, ImDrawList* list, ImDrawList* bars, const D3D12_VIEWPORT& o) {
+        ViewLayer& l = g_view_layer[v];
+        float sx = g_views.sx[v], sy = g_views.sy[v];
+        constexpr float kCols = 640.0f - 2 * kOverscan, kRows = 240.0f - 2 * kOverscan;
+        l.list = list;
+        l.xa = o.TopLeftX + (320.0f * (1.0f - sx) - kOverscan) / kCols * o.Width, l.xb = sx / kCols * o.Width;
+        l.ya = o.TopLeftY - kOverscan / kRows * o.Height, l.yb = 0.5f * sy / kRows * o.Height;
+        l.x = o.TopLeftX - kOverscan / kCols * o.Width, l.y = o.TopLeftY - kOverscan / kRows * o.Height;
+        l.w = 640.0f / kCols * o.Width, l.h = 240.0f / kRows * o.Height, l.rows = o.Height;
+        if (bars_on_) bar_list_[v] = bars;
+    };
+    if (pic_on_) whole(0, ImGui::GetForegroundDrawList(), ImGui::GetBackgroundDrawList(), pic_);
+    if (friend_now_ && friend_list_) whole(1, friend_list_.get(), friend_list_.get(), friend_pic_);
+}
+
+// The views' bars, in the title's own bar art: the empty bar, and over it the filled strip up to the health. The
+// GPU copy of the art is made here, the first time and when the art was taken anew.
+// A player's own bar is at the place and size of the title's (layout 37 to 150 across, 40 to 53 down in a 640 x 480
+// frame; with two views that frame is put into each view, see Flat2D::half). Player 1's own is the title's.
+// Player 2's own, in his view, is drawn here, in lime green. Under each player's own bar a smaller one is his
+// partner's: green for Player 2, the title's red for Player 1.
 void D3D12Backend::DrawHudBars() {
     uint32_t ready = g_hud_art.ready.load();
     if (ready != hud_art_made_) {
@@ -3747,33 +3870,75 @@ void D3D12Backend::DrawHudBars() {
             hud_art_made_ = ready;
         }
     }
-    if (hud_art_made_) {
-        D3D12_GPU_DESCRIPTOR_HANDLE g = ui_heap_->GetGPUDescriptorHandleForHeapStart();
-        g.ptr += ui_inc_;
-        ImTextureID id = reinterpret_cast<ImTextureID>(uintptr_t(g.ptr));
-        ImDrawList* draw = ImGui::GetBackgroundDrawList();
-        constexpr float kRows = float(kHudArtH * 2 + kHudMeterH), kAcross = 98.0f / float(kHudArtW);
-        for (const HudBar& b : hud_bars_) {
-            if (b.meter) {  // the insanity meter: its empty strip, the filling strip over it, its glow when full
-                auto row = [&](float r) { return (float(kHudArtH * 2) + r - float(kHudMeterTop)) / kRows; };
-                float h = b.y1 - b.y0;
-                draw->AddImage(id, ImVec2(b.x0, b.y0), ImVec2(b.x1, b.y1), ImVec2(0.0f, row(183.0f)), ImVec2(kAcross, row(196.0f)));
-                bool full = b.health >= 0.999f;
-                if (full)
-                    draw->AddImage(id, ImVec2(b.x0, b.y0 - h * 0.6f), ImVec2(b.x1, b.y1 + h * 0.6f), ImVec2(0.0f, row(155.0f)), ImVec2(kAcross, row(179.0f)));
-                else if (b.health > 0.0f)
-                    draw->AddImage(id, ImVec2(b.x0, b.y0), ImVec2(b.x0 + (b.x1 - b.x0) * b.health, b.y1), ImVec2(0.0f, row(197.0f)),
-                                   ImVec2(kAcross * b.health, row(210.0f)));
-                continue;
-            }
-            float v = b.blue ? float(kHudArtH) : 0.0f, h = b.y1 - b.y0;
-            // (the empty bar's strip is 16 rows to the filled strip's 13: it stands out a little above and below)
-            draw->AddImage(id, ImVec2(b.x0, b.y0 - h * 1.5f / 13.0f), ImVec2(b.x1, b.y1 + h * 1.5f / 13.0f),
-                           ImVec2(0.0f, (v + 32.0f) / kRows), ImVec2(kAcross, (v + 47.5f) / kRows));
-            if (b.health > 0.0f)
-                draw->AddImage(id, ImVec2(b.x0, b.y0), ImVec2(b.x0 + (b.x1 - b.x0) * b.health, b.y1),
-                               ImVec2(0.0f, (v + 3.0f) / kRows), ImVec2(kAcross * b.health, (v + 16.0f) / kRows));
+    {
+        float h1 = g_first_health.load(), h2 = g_second_health.load(), m2 = g_second_meter.load();
+        // a bar of view v from layout x 37, `size` of the title's bar's size, its top at layout row `top`
+        auto bar = [&](int v, float top, float size, float health, bool blue) {
+            if (!bar_list_[v] || health < 0) return;
+            const ViewLayer& l = g_view_layer[v];
+            HudBar b{l.X(37.0f), l.Y(top), l.X(37.0f + 113.0f * size), l.Y(top + 13.0f * size), std::clamp(health, 0.0f, 1.0f), blue};
+            b.list = bar_list_[v], b.edge = std::max(1.0f, std::round(l.rows / 540.0f));
+            hud_bars_.push_back(b);
+        };
+        bar(1, 40.0f, 1.0f, h2, true);    // Player 2's own, in his view
+        // (the title's insanity meter sits right under its health bar, to about row 80 (its scratchy line is taller
+        // than the bar): the partner's bar is below that, so that it never covers the meter)
+        bar(1, 86.0f, 0.65f, h1, false);  // ... and his partner's under it
+        bar(0, 86.0f, 0.65f, h2, true);   // Player 1's partner, under the title's bar and meter
+        // Player 2's insanity meter, where the title's sits under its health bar (rows 58 to 71)
+        if (bar_list_[1] && m2 >= 0) {
+            const ViewLayer& l = g_view_layer[1];
+            HudBar b{l.X(37.0f), l.Y(58.0f), l.X(150.0f), l.Y(71.0f), std::clamp(m2, 0.0f, 1.0f), false};
+            b.meter = true, b.list = bar_list_[1], b.edge = std::max(1.0f, std::round(l.rows / 540.0f));
+            hud_bars_.push_back(b);
         }
+    }
+    D3D12_GPU_DESCRIPTOR_HANDLE g = ui_heap_->GetGPUDescriptorHandleForHeapStart();
+    g.ptr += ui_inc_;
+    ImTextureID id = reinterpret_cast<ImTextureID>(uintptr_t(g.ptr));
+    constexpr float kRows = float(kHudArtH * 2 + kHudMeterH), kAcross = 98.0f / float(kHudArtW);
+    for (const HudBar& b : hud_bars_) {
+        ImDrawList* draw = b.list;
+        if (!draw) continue;
+        if (!hud_art_made_) {  // the title's art has not been seen yet: plain colours
+            auto rect = [&](float l, float t, float r, float bt, ImU32 colour) {
+                ImVec2 a(float(std::lround(l)), float(std::lround(t))), c(float(std::lround(r)), float(std::lround(bt)));
+                if (c.x > a.x && c.y > a.y) draw->AddRectFilled(a, c, colour);
+            };
+            float filled = b.x0 + (b.x1 - b.x0) * b.health;
+            rect(b.x0 - b.edge, b.y0 - b.edge, b.x1 + b.edge, b.y1 + b.edge, IM_COL32(5, 3, 3, 255));
+            if (b.meter) {  // a thin bar, its fill the pale gold of a meter filling, white once it is full
+                bool full = b.health >= 0.999f;
+                rect(b.x0, b.y0, b.x1, b.y1, IM_COL32(31, 26, 15, 255));
+                if (filled > b.x0) rect(b.x0, b.y0, filled, b.y1, full ? IM_COL32(247, 247, 235, 255) : IM_COL32(219, 189, 92, 255));
+            } else if (b.blue) {
+                rect(b.x0, b.y0, b.x1, b.y1, IM_COL32(15, 36, 8, 255));
+                if (filled > b.x0) rect(b.x0, b.y0, filled, b.y1, IM_COL32(140, 219, 41, 255));  // (lime green)
+            } else {
+                rect(b.x0, b.y0, b.x1, b.y1, IM_COL32(41, 8, 8, 255));
+                if (filled > b.x0) rect(b.x0, b.y0, filled, b.y1, IM_COL32(204, 56, 61, 255));
+            }
+            continue;
+        }
+        if (b.meter) {  // the insanity meter: its empty strip, the filling strip over it, its glow when full
+            auto row = [&](float r) { return (float(kHudArtH * 2) + r - float(kHudMeterTop)) / kRows; };
+            float h = b.y1 - b.y0;
+            draw->AddImage(id, ImVec2(b.x0, b.y0), ImVec2(b.x1, b.y1), ImVec2(0.0f, row(183.0f)), ImVec2(kAcross, row(196.0f)));
+            bool full = b.health >= 0.999f;
+            if (full)
+                draw->AddImage(id, ImVec2(b.x0, b.y0 - h * 0.6f), ImVec2(b.x1, b.y1 + h * 0.6f), ImVec2(0.0f, row(155.0f)), ImVec2(kAcross, row(179.0f)));
+            else if (b.health > 0.0f)
+                draw->AddImage(id, ImVec2(b.x0, b.y0), ImVec2(b.x0 + (b.x1 - b.x0) * b.health, b.y1), ImVec2(0.0f, row(197.0f)),
+                               ImVec2(kAcross * b.health, row(210.0f)));
+            continue;
+        }
+        float v = b.blue ? float(kHudArtH) : 0.0f, h = b.y1 - b.y0;
+        // (the empty bar's strip is 16 rows to the filled strip's 13: it stands out a little above and below)
+        draw->AddImage(id, ImVec2(b.x0, b.y0 - h * 1.5f / 13.0f), ImVec2(b.x1, b.y1 + h * 1.5f / 13.0f),
+                       ImVec2(0.0f, (v + 32.0f) / kRows), ImVec2(kAcross, (v + 47.5f) / kRows));
+        if (b.health > 0.0f)
+            draw->AddImage(id, ImVec2(b.x0, b.y0), ImVec2(b.x0 + (b.x1 - b.x0) * b.health, b.y1),
+                           ImVec2(0.0f, (v + 3.0f) / kRows), ImVec2(kAcross * b.health, (v + 16.0f) / kRows));
     }
     hud_bars_.clear();
 }
@@ -3783,12 +3948,36 @@ void D3D12Backend::RenderUi() {
     ImGui_ImplDX12_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
+    // [local change, The Suffering: Ties That Bind] the joined player's picture has a layer of its own, in its own
+    // pixels: his view's bars and what the title draws for him (SetViewLayers)
+    if (friend_now_) {
+        if (!friend_list_) friend_list_ = std::make_unique<ImDrawList>(ImGui::GetDrawListSharedData());
+        friend_list_->_ResetForNewFrame();
+        friend_list_->PushClipRect(ImVec2(0, 0), ImVec2(float(friend_w_), float(friend_h_)));
+        friend_list_->PushTextureID(ImGui::GetIO().Fonts->TexID);
+    }
+    SetViewLayers();
     DrawHudBars();
     if (app::kGame.ui) app::kGame.ui(fps_);
+    for (ViewLayer& l : g_view_layer) l = {};
     ImGui::Render();
     ID3D12DescriptorHeap* uh[] = {ui_heap_.Get()};
     cl_->SetDescriptorHeaps(1, uh);
     ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), cl_.Get());
+    if (friend_now_ && friend_list_) {
+        ImDrawData data;
+        data.Valid = true;
+        data.DisplayPos = ImVec2(0, 0);
+        data.DisplaySize = ImVec2(float(friend_w_), float(friend_h_));
+        data.FramebufferScale = ImVec2(1, 1);
+        data.AddDrawList(friend_list_.get());
+        if (data.CmdListsCount > 0) {
+            D3D12_CPU_DESCRIPTOR_HANDLE rh = Cpu(rtv_heap_.Get(), kRtvCount + kFrames, rtv_inc_);
+            cl_->OMSetRenderTargets(1, &rh, FALSE, nullptr);
+            bound_rt_ = bound_ds_ = nullptr;
+            ImGui_ImplDX12_RenderDrawData(&data, cl_.Get());
+        }
+    }
 }
 
 void D3D12Backend::DrawFrame(Target* t, uint32_t bi) {
@@ -3799,9 +3988,212 @@ void D3D12Backend::DrawFrame(Target* t, uint32_t bi) {
     cl_->ClearRenderTargetView(rh, black, 0, nullptr);
     cl_->OMSetRenderTargets(1, &rh, FALSE, nullptr);
     bound_rt_ = bound_ds_ = nullptr;
-    if (t) BlitFrame(*t, rh);
+    pic_on_ = false, bars_on_ = false;
+    if (join_now_) BlitJoin();  // [local change, The Suffering: Ties That Bind] the joined player's window
+    else if (t) BlitFrame(*t, rh);
     RenderUi();
     Transition(bb_[bi].Get(), bs, D3D12_RESOURCE_STATE_PRESENT);
+}
+
+// [local change, The Suffering: Ties That Bind] The joined player's picture (gpu::g_friend), from the finished
+// frame: with two views stacked the lower view fills it; a frame that is one picture for both players (a scene, a
+// menu, a film) goes into it whole, in the shape it is shown in here, with bars where the two shapes differ. Not
+// through the gamma ramp: that is this PC's brightness setting, and the joined player's PC puts its own on.
+void D3D12Backend::FriendBlit(Target& t) {
+    friend_now_ = false;
+    if (!g_friend.on.load() || !g_friend.sink.load()) return;
+    uint32_t w = g_friend.width.load() & ~1u, h = g_friend.height.load() & ~1u;
+    if (w < 64 || h < 64 || w > 7680 || h > 4320) return;
+    D3D12_CPU_DESCRIPTOR_HANDLE rh = Cpu(rtv_heap_.Get(), kRtvCount + kFrames, rtv_inc_);
+    if (!friend_tex_ || w != friend_w_ || h != friend_h_) {
+        if (friend_tex_) CurrentFrame().garbage.push_back(friend_tex_);
+        friend_tex_.Reset();
+        D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
+        D3D12_RESOURCE_DESC td = Texture2DDesc(DXGI_FORMAT_B8G8R8A8_UNORM, w, h);
+        td.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        D3D12_CLEAR_VALUE cv{};
+        cv.Format = td.Format;
+        cv.Color[3] = 1.0f;
+        if (FAILED(dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &td, D3D12_RESOURCE_STATE_RENDER_TARGET, &cv,
+                                                 IID_PPV_ARGS(&friend_tex_)))) {
+            LOG_FIRST(4, "d3d12: the joined player's picture of %u x %u could not be made", w, h);
+            friend_w_ = friend_h_ = 0;
+            return;
+        }
+        friend_state_ = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        friend_w_ = w, friend_h_ = h;
+        dev_->CreateRenderTargetView(friend_tex_.Get(), nullptr, rh);
+        LOGI("d3d12: the joined player's picture is %u x %u (the frame is drawn at %u x %u)", w, h, t.w, t.h);
+    }
+    Transition(friend_tex_.Get(), friend_state_, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    float black[4] = {0, 0, 0, 1};
+    cl_->ClearRenderTargetView(rh, black, 0, nullptr);
+    cl_->OMSetRenderTargets(1, &rh, FALSE, nullptr);
+    bound_rt_ = bound_ds_ = nullptr;
+    constexpr float kOverscan = 2.0f;  // (the frame's edge is cropped as BlitFrame crops it)
+    float uv[4] = {kOverscan / 640.0f, kOverscan / 480.0f, 1 - 2 * kOverscan / 640.0f, 1 - 2 * kOverscan / 480.0f};
+    D3D12_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
+    if (g_frame_layout_now == 1) {
+        uv[1] = 0.5f + kOverscan / 480.0f, uv[3] = 0.5f - 2 * kOverscan / 480.0f;
+    } else {
+        float aspect = app::Widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f;
+        if (float given = app::g_frame_aspect.load(); given > 0) aspect = given;
+        float vw = std::min(float(w), float(h) * aspect), vh = vw / aspect;
+        vp = {(float(w) - vw) / 2, (float(h) - vh) / 2, vw, vh, 0, 1};
+    }
+    g_friend.source_w = uint32_t(float(t.w) * uv[2]), g_friend.source_h = uint32_t(float(t.h) * uv[3]);
+    // (a picture smaller than its part of the frame: each of its pixels is the average of what it covers)
+    float shrink = std::max(float(t.w) * uv[2] / vp.Width, float(t.h) * uv[3] / vp.Height);
+    uint32_t taps = uint32_t(std::clamp(std::ceil(shrink - 0.01f), 1.0f, 4.0f));
+    D3D12_RECT scissor{0, 0, LONG(w), LONG(h)};
+    cl_->RSSetViewports(1, &vp);
+    cl_->RSSetScissorRects(1, &scissor);
+    binds_ = {};
+    Transition(t.res.Get(), t.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    Blit(t.res.Get(), t.fmt, uv, {.taps = taps, .mul = std::clamp(g_fade.load(), 0.0f, 1.0f)});
+    friend_now_ = true, friend_pic_ = vp;
+}
+
+// ... copied out once its layer is drawn over it (RenderUi), into a read back buffer that FriendThread hands to the
+// sink as soon as the GPU has done it. When every buffer is still on its way or with the sink, the picture is left
+// out and counted.
+void D3D12Backend::FriendSend() {
+    if (!friend_now_ || !friend_tex_) return;
+    friend_now_ = false;
+    Transition(friend_tex_.Get(), friend_state_, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    int slot = -1;
+    for (int i = 0; i < kFriendSlots && slot < 0; i++)
+        if (!friend_busy_[i].load()) slot = i;
+    if (slot < 0) {
+        g_friend.dropped++;
+        return;
+    }
+    D3D12_RESOURCE_DESC rd = friend_tex_->GetDesc();
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
+    UINT rows;
+    UINT64 row_size;
+    UINT64 bytes;
+    dev_->GetCopyableFootprints(&rd, 0, 1, 0, &fp, &rows, &row_size, &bytes);
+    if (!friend_rb_[slot] || friend_rb_bytes_[slot] != bytes) {  // (a free buffer is one the GPU has done with)
+        friend_rb_[slot].Reset();
+        D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_READBACK};
+        D3D12_RESOURCE_DESC bd = BufferDesc(bytes);
+        if (FAILED(dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                 IID_PPV_ARGS(&friend_rb_[slot])))) {
+            return;
+        }
+        friend_rb_bytes_[slot] = bytes;
+    }
+    D3D12_TEXTURE_COPY_LOCATION dl{friend_rb_[slot].Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
+    dl.PlacedFootprint = fp;
+    D3D12_TEXTURE_COPY_LOCATION sl{friend_tex_.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX};
+    cl_->CopyTextureRegion(&dl, 0, 0, 0, &sl, nullptr);
+    friend_busy_[slot] = true;
+    FriendWork work;
+    work.rb = friend_rb_[slot];
+    work.slot = slot;
+    work.fence = fence_value_ + 1;  // the Submit that follows carries it
+    work.w = friend_w_, work.h = friend_h_, work.pitch = fp.Footprint.RowPitch, work.views = g_frame_layout_now, work.tag = g_friend_tag_now;
+    work.made_us = uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    {
+        std::lock_guard lock(friend_lock_);
+        friend_work_.push_back(std::move(work));
+        if (!friend_thread_) {
+            friend_thread_ = true;
+            std::thread([this] { FriendThread(); }).detach();
+        }
+    }
+    friend_wake_.notify_one();
+}
+
+void D3D12Backend::FriendThread() {
+    HANDLE done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    for (;;) {
+        FriendWork work;
+        {
+            std::unique_lock lock(friend_lock_);
+            friend_wake_.wait(lock, [&] { return !friend_work_.empty(); });
+            work = std::move(friend_work_.front());
+            friend_work_.pop_front();
+        }
+        if (fence_->GetCompletedValue() < work.fence && SUCCEEDED(fence_->SetEventOnCompletion(work.fence, done)))
+            WaitForSingleObject(done, 2000);
+        uint64_t completed = fence_->GetCompletedValue();
+        FriendPicture::Sink sink = g_friend.sink.load();
+        if (sink && completed >= work.fence && completed != UINT64_MAX && work.rb && work.w && work.h) {
+            uint8_t* p = nullptr;
+            // (the last row is not padded to the pitch: a range to the end of the pitch fails to map)
+            D3D12_RANGE rr{0, size_t(work.pitch) * (work.h - 1) + size_t(work.w) * 4};
+            if (SUCCEEDED(work.rb->Map(0, &rr, reinterpret_cast<void**>(&p))) && p) {
+                sink(p, work.w, work.h, work.pitch, work.made_us, work.views, work.tag);
+                D3D12_RANGE none{0, 0};
+                work.rb->Unmap(0, &none);
+                g_friend.made++;
+            }
+        } else {
+            g_friend.dropped++;
+        }
+        work.rb.Reset();
+        if (work.slot >= 0 && work.slot < kFriendSlots) friend_busy_[work.slot] = false;
+    }
+}
+
+// [local change, The Suffering: Ties That Bind] The joined player's window (gpu::g_join): the newest picture the
+// host's game made for him, as a texture. It is written again only when the source says it is another picture.
+void D3D12Backend::JoinUpload() {
+    join_now_ = false;
+    JoinPicture::Source source = g_join.source.load();
+    if (!source) {
+        if (join_tex_) CurrentFrame().garbage.push_back(join_tex_), join_tex_.Reset(), join_w_ = join_h_ = 0;
+        return;
+    }
+    uint32_t w = 0, h = 0, pitch = 0, serial = 0;
+    const uint8_t* px = source(w, h, pitch, serial);
+    if (!px || w < 16 || h < 16 || w > 8192 || h > 8192 || pitch < w * 4) return;
+    bool fresh = !join_tex_ || w != join_w_ || h != join_h_;
+    if (fresh) {
+        if (join_tex_) CurrentFrame().garbage.push_back(join_tex_);
+        join_tex_.Reset();
+        D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
+        D3D12_RESOURCE_DESC td = Texture2DDesc(DXGI_FORMAT_B8G8R8A8_UNORM, w, h);
+        if (FAILED(dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &td, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&join_tex_)))) {
+            join_w_ = join_h_ = 0;
+            return;
+        }
+        join_state_ = D3D12_RESOURCE_STATE_COPY_DEST;
+        join_w_ = w, join_h_ = h;
+        LOGI("d3d12: the picture from the host is %u x %u, the window %u x %u", w, h, bb_w_, bb_h_);
+    }
+    if (fresh || serial != join_serial_) {
+        join_serial_ = serial;
+        uint32_t row = UploadPitch(w * 4);
+        Alloc a = Upload(uint64_t(row) * h, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+        for (uint32_t y = 0; y < h; y++) std::memcpy(a.cpu + size_t(y) * row, px + size_t(y) * pitch, size_t(w) * 4);
+        Transition(join_tex_.Get(), join_state_, D3D12_RESOURCE_STATE_COPY_DEST);
+        D3D12_TEXTURE_COPY_LOCATION dst{join_tex_.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX};
+        D3D12_TEXTURE_COPY_LOCATION src{a.res, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
+        src.PlacedFootprint.Offset = a.off;
+        src.PlacedFootprint.Footprint = {DXGI_FORMAT_B8G8R8A8_UNORM, w, h, 1, row};
+        cl_->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    }
+    Transition(join_tex_.Get(), join_state_, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    join_now_ = true;
+}
+
+// ... which fills the window, fitted by its own shape, through this PC's own gamma ramp.
+void D3D12Backend::BlitJoin() {
+    float w = float(bb_w_), h = float(bb_h_), aspect = float(join_w_) / float(join_h_);
+    float vw = std::min(w, h * aspect), vh = vw / aspect;
+    D3D12_VIEWPORT vp{(w - vw) / 2, (h - vh) / 2, vw, vh, 0, 1};
+    g_picture[0] = vp.TopLeftX, g_picture[1] = vp.TopLeftY, g_picture[2] = vw, g_picture[3] = vh;
+    D3D12_RECT scissor{0, 0, LONG(bb_w_), LONG(bb_h_)};
+    cl_->RSSetViewports(1, &vp);
+    cl_->RSSetScissorRects(1, &scissor);
+    binds_ = {};
+    float uv[4] = {0, 0, 1, 1};
+    float shrink = std::max(float(join_w_) / vw, float(join_h_) / vh);
+    uint32_t taps = uint32_t(std::clamp(std::ceil(shrink - 0.01f), 1.0f, 4.0f));
+    Blit(join_tex_.Get(), kBgra, uv, {.gamma = gamma_, .taps = taps});
 }
 
 void D3D12Backend::ReleaseOldTextures() {
@@ -3949,9 +4341,15 @@ void D3D12Backend::Present(const Surface& front) {
     }
     if (ramp_dirty_) UploadGammaRamp();
     Transition(lut_.Get(), lut_state_, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    // [local change, The Suffering: Ties That Bind] an online game: on the joined player's PC the host's picture of
+    // him is what the window shows; on the host's, his picture is made from this frame
+    JoinUpload();
+    friend_now_ = false;
+    if (t && !join_now_) FriendBlit(*t);
 
     uint32_t bi = swap_->GetCurrentBackBufferIndex();
     DrawFrame(t, bi);
+    FriendSend();
     Submit(false);
     present_fence_[presents_ % (kFrames + 1)].store(fence_value_);
     DeliverReports();
@@ -3969,9 +4367,14 @@ void D3D12Backend::Present(const Surface& front) {
     static uint32_t free_frames = 0;
     bool free_now = vsync && tearing_ && free_frames > 0;
     if (free_now) free_frames--;
-    bool waits = vsync && !free_now;
+    // [local change, The Suffering: Ties That Bind] The joined player's window shows the host's pictures as they
+    // come: its presents do not wait for the display's refresh (the game's loop waits for the next picture instead,
+    // app::g_pace), and with vertical sync on they do not tear either: of two pictures that come within one refresh
+    // the display shows the newer one whole.
+    bool waits = vsync && !free_now && !join_now_;
+    bool tears = !waits && tearing_ && !(join_now_ && vsync);
     auto perf_swap = PerfClock::now();
-    if (HRESULT hr = swap_->Present(waits ? 1 : 0, !waits && tearing_ ? DXGI_PRESENT_ALLOW_TEARING : 0); FAILED(hr))
+    if (HRESULT hr = swap_->Present(waits ? 1 : 0, tears ? DXGI_PRESENT_ALLOW_TEARING : 0); FAILED(hr))
         ReportRemoved("present", hr);
     double swap_ms = PerfMs(perf_swap);
     g_perf.swap += swap_ms;

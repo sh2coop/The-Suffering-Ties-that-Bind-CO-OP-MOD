@@ -1,0 +1,12 @@
+# As host_theatre.txt, but the scene is watched to its end: one press of X at the theatre's door (the put there
+# comes 78 to 83 s after the first level is in play; a second press shuts the door again), the aisle is walked,
+# and no button is pressed any more (two presses skip the scene). The scene starts about 5.6 s after the walk.
+20 START
+21.5 DOWN
+22.3 DOWN
+23.5 A
+27 A
+29 LEFT
+30.5 A
+86 X 0.25
+87.5 LS 3.3

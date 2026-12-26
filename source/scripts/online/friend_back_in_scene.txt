@@ -1,0 +1,8 @@
+# The joined player of an online test game (times from the moment the host's level is on his screen): the host
+# quits to the main menu and starts a new game (host_quit_load.txt), and he leaves with BACK while its first scene
+# plays.
+8 LS 1.5
+45 !MARK:f_host_menu
+72 !MARK:f_scene
+78 BACK 2.6
+84 !MARK:f_left

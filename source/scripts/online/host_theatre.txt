@@ -1,0 +1,116 @@
+# Player 1 of an online test game on the route that makes the theatre's story scene start (level 03b; the route is in
+# the notes, version 74's audit): pause, Load Game, the first save in the list (the owner's 03a save, the only one
+# left in the test's tree), Yes. The test sets off 03a's exit (S2_COOP_EXIT) and puts him at the theatre's door
+# (S2_TEST_PUT). From 60 s he presses X every second and a half and walks forward in bursts, whenever that is:
+# the door opens, the aisle is walked, the scene starts. Times from the moment the first level is in play.
+20 START
+21.5 DOWN
+22.3 DOWN
+23.5 A
+27 A
+29 LEFT
+30.5 A
+60 X 0.25
+61.5 X 0.25
+62.2 LS 3.3
+63.6 X 0.25
+66 X 0.25
+67.5 X 0.25
+68.2 LS 3.3
+69.6 X 0.25
+72 X 0.25
+73.5 X 0.25
+74.2 LS 3.3
+75.6 X 0.25
+78 X 0.25
+79.5 X 0.25
+80.2 LS 3.3
+81.6 X 0.25
+84 X 0.25
+85.5 X 0.25
+86.2 LS 3.3
+87.6 X 0.25
+90 X 0.25
+91.5 X 0.25
+92.2 LS 3.3
+93.6 X 0.25
+96 X 0.25
+97.5 X 0.25
+98.2 LS 3.3
+99.6 X 0.25
+102 X 0.25
+103.5 X 0.25
+104.2 LS 3.3
+105.6 X 0.25
+108 X 0.25
+109.5 X 0.25
+110.2 LS 3.3
+111.6 X 0.25
+114 X 0.25
+115.5 X 0.25
+116.2 LS 3.3
+117.6 X 0.25
+120 X 0.25
+121.5 X 0.25
+122.2 LS 3.3
+123.6 X 0.25
+126 X 0.25
+127.5 X 0.25
+128.2 LS 3.3
+129.6 X 0.25
+132 X 0.25
+133.5 X 0.25
+134.2 LS 3.3
+135.6 X 0.25
+138 X 0.25
+139.5 X 0.25
+140.2 LS 3.3
+141.6 X 0.25
+144 X 0.25
+145.5 X 0.25
+146.2 LS 3.3
+147.6 X 0.25
+150 X 0.25
+151.5 X 0.25
+152.2 LS 3.3
+153.6 X 0.25
+156 X 0.25
+157.5 X 0.25
+158.2 LS 3.3
+159.6 X 0.25
+162 X 0.25
+163.5 X 0.25
+164.2 LS 3.3
+165.6 X 0.25
+168 X 0.25
+169.5 X 0.25
+170.2 LS 3.3
+171.6 X 0.25
+174 X 0.25
+175.5 X 0.25
+176.2 LS 3.3
+177.6 X 0.25
+180 X 0.25
+181.5 X 0.25
+182.2 LS 3.3
+183.6 X 0.25
+186 X 0.25
+187.5 X 0.25
+188.2 LS 3.3
+189.6 X 0.25
+192 X 0.25
+193.5 X 0.25
+194.2 LS 3.3
+195.6 X 0.25
+198 X 0.25
+199.5 X 0.25
+200.2 LS 3.3
+201.6 X 0.25
+204 X 0.25
+205.5 X 0.25
+206.2 LS 3.3
+207.6 X 0.25
+210 X 0.25
+211.5 X 0.25
+212.2 LS 3.3
+213.6 X 0.25

@@ -1,0 +1,12 @@
+# Online co-op, the test set: A HOST THAT HAS WAITED LONG (tools/lane.sh). Such a host asks the meeting point only
+# every fifteen seconds, so the friend's game waits twenty for its first ring before it knocks all the same.
+# S2_MEET_QUICK=2: after two seconds without a caller the host's questions come every five seconds, after twelve
+# every fifteen. The friend joins 40, 45 and 50 s in: wherever in the fifteen seconds his call falls, he must get in.
+c15a|95|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|S2_MEET_QUICK=2|S2_TEST_SCRIPT_FROM_LEVEL=1|-JoinAfter 40|one,port,poison|one,port,poison
+c15b|100|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|S2_MEET_QUICK=2|S2_TEST_SCRIPT_FROM_LEVEL=1|-JoinAfter 45|one,port,poison|one,port,poison
+c15c|105|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|S2_MEET_QUICK=2|S2_TEST_SCRIPT_FROM_LEVEL=1|-JoinAfter 50|one,port,poison|one,port,poison
+# the meeting point names the friend to the host 17.6 s late: the wait as it was (17 s: the twin, he does NOT get in)
+# and as it is (20 s); and 19 s late
+c17t|80|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|S2_MEET_FAST_MS=500|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_OPEN_HOLD=17000|MEETLATE=17.6|one,port,poison|one,port,poison
+c17a|80|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|S2_MEET_FAST_MS=500|S2_TEST_SCRIPT_FROM_LEVEL=1|MEETLATE=17.6|one,port,poison|one,port,poison
+c17b|80|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|S2_MEET_FAST_MS=500|S2_TEST_SCRIPT_FROM_LEVEL=1|MEETLATE=19.0|one,port,poison|one,port,poison

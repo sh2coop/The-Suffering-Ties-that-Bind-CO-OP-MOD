@@ -1,0 +1,27 @@
+# Online co-op, the test set: CODES, THE MEETING POINT, NETWORKS THAT LET NOTHING THROUGH, PCS THAT STAND STILL
+# (tools/lane.sh). Read with tools/setread.py; what must come out is behind each case.
+# NOT: a code nobody has ("Code not found")
+nc1|40|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-JoinCode BEAR-0001
+# NOT: the meeting point cannot be reached, neither by the host nor by the friend
+nc2|45|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-Meet none -JoinCode WOLF-4271
+# NOT: the friend's network lets nothing out ("No direct connection", his side is named); then the host's (no code)
+nc3|65|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port|blocked
+nc4|60|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|blocked|one,port
+# NOT: the code ran out at the meeting point: the host's game has a new one by itself, the friend with the old one is told
+nc5|75|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-MeetForget 25 -JoinAfter 45
+# IN: both PCs behind one router; routers that forget a port after eight seconds, and a friend who comes late
+nc6|60|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port|same
+nc7|90|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-JoinAfter 40|one,port,timeout=8|one,port,timeout=8
+# IN: a PC that cannot unpack video (the pictures come one by one)
+nc8|70|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|S2_NET_VIDEO=0|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_NET_VIDEO=0|-
+# IN: Player 1 dies with the friend in, takes the offer to load the checkpoint, and both play on
+nc9|130|scripts/online/host_dies.txt|scripts/online/friend_long.txt|S2_COOP_KILL=1200|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+# the friend's PC stands still (asleep, or the program hangs) for 5, 25 and 70 s: in all the time; taken out after ten
+# seconds and back by himself; "the connection was lost" (or back by himself) and the host plays on
+fz1|85|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-FreezeJoin 40:5|one,port,poison|one,port,poison
+fz2|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-FreezeJoin 40:25|one,port,poison|one,port,poison
+fz3|150|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-FreezeJoin 40:70|one,port,poison|one,port,poison
+# the host's PC stands still for 5, 25 and 70 s: the friend's game waits; the same; it gives up after 45 s and says so
+fz4|85|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-FreezeHost 40:5|one,port,poison|one,port,poison
+fz5|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-FreezeHost 40:25|one,port,poison|one,port,poison
+fz6|150|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-FreezeHost 40:70|one,port,poison|one,port,poison

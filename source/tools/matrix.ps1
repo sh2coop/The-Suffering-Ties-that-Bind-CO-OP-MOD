@@ -4,8 +4,9 @@
 # A case is one line of the cases file, fields parted by "|" (# lines are comments):
 #   name | level | seconds | script for controller 1 | script for controller 2 | variables "A=1;B=2" | save folder
 # (scripts are paths from the project folder, empty for none; inside a variable's value use "," and "~" where the
-# game wants "|": the "~" is turned into "|"; the save, when named, is the only one in that game's save tree, taken
-# from the build tree's, so that "load the newest" loads it.)
+# game wants "|": the "~" is turned into "|"; "{proj}" becomes the project's folder, for a file a variable names;
+# the save, when named, is the only one in that game's save tree, taken from the build tree's, so that "load the
+# newest" loads it.)
 # Each case's log goes to runs\<Name>_<case>\log.txt with its detail record beside it; a summary line per case is
 # printed and written to runs\<Name>_summary.txt. Like the other runners it never touches a game it did not start,
 # and it leaves no pad script behind.
@@ -17,15 +18,18 @@ param(
     [switch]$Refresh,
     [int]$Width = 1280,
     [int]$Height = 720,
-    [int]$FpsCap = 60   # the frame-rate cap of every case
+    [int]$FpsCap = 60,  # the frame-rate cap of every case
+    [string]$Priority = "BelowNormal",  # "Normal" for short menu checks while other programs keep every core busy
+    [string]$More = ""  # more lines for the games' settings.toml: "coop = 1;invert_pitch = 1"
 )
 $proj = Split-Path -Parent $PSScriptRoot
 $rel = Join-Path $proj "out\build\release"
 $hunt = Join-Path $proj "out\hunt"
+$pairs = Join-Path $proj "out\pair"   # (the online tests' games, tools\pair.ps1: every lane's folder begins so; they are left alone)
 foreach ($g in Get-Process Suffering2 -ErrorAction SilentlyContinue) {
     $path = try { $g.Path } catch { "" }
-    if ($path -and $path.StartsWith($hunt, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $g.Id -Force }
-    elseif ($path -and $path.StartsWith($rel, [StringComparison]::OrdinalIgnoreCase)) { }
+    if ($path -and $path.StartsWith($hunt + "\", [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $g.Id -Force }
+    elseif ($path -and ($path.StartsWith($rel, [StringComparison]::OrdinalIgnoreCase) -or $path.StartsWith($pairs, [StringComparison]::OrdinalIgnoreCase))) { }
     else { "The game is running and no test started it (process $($g.Id)): nothing is run."; exit 3 }
 }
 New-Item -ItemType Directory -Force $hunt | Out-Null
@@ -45,7 +49,7 @@ if (-not (Test-Path (Join-Path $hunt "shader_cache"))) { Copy-Item (Join-Path $r
 Set-Content (Join-Path $hunt "pad_script.txt") ""
 Set-Content (Join-Path $hunt "pad_script2.txt") ""
 Set-Content (Join-Path $hunt "cmd") ""
-Set-Content (Join-Path $hunt "settings.toml") @("display_mode = 'windowed'", "width = $Width", "height = $Height", "vsync = false", "fps_cap = $FpsCap")
+Set-Content (Join-Path $hunt "settings.toml") @("display_mode = 'windowed'", "width = $Width", "height = $Height", "vsync = false", "fps_cap = $FpsCap" + @($More -split ";" | Where-Object { $_ -ne "" }))
 $logdir = Join-Path $hunt "logs"
 New-Item -ItemType Directory -Force $logdir | Out-Null
 
@@ -78,12 +82,12 @@ function Start-Case($slot, $f) {
     $env:S2_PAD_SCRIPT = $s1; $env:S2_PAD_SCRIPT2 = $s2; $env:S2_LEVEL = $f[1]; $env:XBE_TEST_HIDDEN = "1"
     foreach ($pair in ($f[5] -split ";" | Where-Object { $_ -match "=" })) {
         $k, $v = $pair -split "=", 2
-        Set-Item -Path ("Env:" + $k.Trim()) -Value ($v.Trim() -replace "~", "|")
+        Set-Item -Path ("Env:" + $k.Trim()) -Value (($v.Trim() -replace "~", "|").Replace("{proj}", $proj))
         $set += $k.Trim()
     }
     $before = @(Get-ChildItem $logdir -File -Filter ("*-" + $slot + "_*") -ErrorAction SilentlyContinue | ForEach-Object Name)
     $p = Start-Process -FilePath $exe -ArgumentList "--instance $slot" -WorkingDirectory $hunt -PassThru
-    try { $p.PriorityClass = "BelowNormal" } catch {}
+    try { $p.PriorityClass = $Priority } catch {}
     foreach ($k in $set) { Remove-Item ("Env:" + $k) -ErrorAction SilentlyContinue }
     return @{ proc = $p; case = $f; start = Get-Date; before = $before; gone = $null }
 }
@@ -101,6 +105,9 @@ function End-Case($slot, $r) {
     if ($log) {
         Copy-Item $log.FullName (Join-Path $dst "log.txt") -Force
         if ($detail) { Copy-Item $detail.FullName (Join-Path $dst "detail.log.gz") -Force }
+        # the full-size pictures a test asked for (S2_TEST_MARK): the game keeps only the newest sessions' pictures
+        $pics = Join-Path $logdir ($log.BaseName + "_pictures")
+        if (Test-Path $pics) { Get-ChildItem $pics -File -Filter "mark_*" | Copy-Item -Destination $dst -Force }
         $text = Get-Content $log.FullName
         $n = { param($p) @($text | Select-String -Pattern $p).Count }
         $line = "{0}: {1} | exc {2} | freeze {3} | err {4} | heap {5} | seat on {6} off {7} | one view {8} | P2 made {9} | mounts {10}" -f $f[0], $state,
@@ -111,7 +118,21 @@ function End-Case($slot, $r) {
     $line
     Add-Content $summary $line
 }
+# (no game is started while one of the programs of out\hold_while.txt runs, and the running ones are ended: the cases they
+# played are played again)
+. (Join-Path $PSScriptRoot "giveway.ps1")
+$looked = Get-Date
 while ($next -lt $list.Count -or $slots.Count) {
+    if (((Get-Date) - $looked).TotalSeconds -ge 2) {
+        $looked = Get-Date
+        if (Find-Player) {
+            foreach ($s in @($slots.Keys)) { $list += , $slots[$s].case; if (-not $slots[$s].proc.HasExited) { Stop-Process -Id $slots[$s].proc.Id -Force }; $slots.Remove($s) }
+            "given way: $(Find-Player) runs"
+            while (Find-Player) { Start-Sleep -Seconds 15 }
+            Start-Sleep -Seconds 30
+            "goes on"
+        }
+    }
     for ($slot = 2; $slot -le $AtOnce + 1; $slot++) {
         if ($slots.ContainsKey($slot)) {
             $r = $slots[$slot]

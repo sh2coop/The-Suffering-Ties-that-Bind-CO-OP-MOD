@@ -1,0 +1,29 @@
+# Player 1 of an online test game: both players press START in the same moment, several times (the friend's
+# script both_start_friend.txt), then each in the other's pause. Times from the moment the level is in play.
+8 LS 1.5
+14 START 0.2
+15.5 !MARK:h_both1
+18 START 0.2
+19.5 !MARK:h_both2
+22 START 0.2
+23 START 0.2
+24.5 !MARK:h_both3
+# his own pause; the friend presses START in it at 29 and at 31
+27 START 0.2
+28 !MARK:h_own
+33 !MARK:h_after_friend_start
+34 START 0.2
+35 START 0.2
+36 !MARK:h_closed
+# the friend's pause from 40; Player 1 presses START in it at 42 (not his), the friend closes it at 45
+42 START 0.2
+43.5 !MARK:h_in_friends
+47 !MARK:h_friend_closed
+50 LS 1.5
+54 RSR 1
+# both hold START for two seconds
+58 START 2
+61 !MARK:h_held
+63 START 0.2
+65 !MARK:h_end
+66 LS 1.5

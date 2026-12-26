@@ -1,0 +1,7 @@
+# The joined player of an online test game opens his own pause menu, and his line is cut for good (his game goes on
+# running and leaves after 45 s without a picture).
+8 LS 1.5
+14 START 0.2
+17 DOWN
+18.5 DOWN
+22 !SILENT

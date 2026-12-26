@@ -14,6 +14,11 @@ void StartOutput(std::function<void(float* out, uint32_t frames)> render);
 // on and plays it on the joiner in place of the joiner's own
 inline void (*g_tap)(float* out, uint32_t frames) = nullptr;
 
+// [local change, The Suffering: Ties That Bind] the game is closing: the output plays nothing more. The end can wait
+// some seconds for the settings file on a slow disk (kernel::Shutdown), with the window gone and the game's threads
+// still running: a game that is closed must not be heard on.
+inline std::atomic<bool> g_closing{false};
+
 // [local change, The Suffering: Ties That Bind] HD sound (src\game\hdsound.cpp): enhanced copies of the title's ADPCM
 // waves, made on the player's PC. The mixer asks for the copy of a region of guest memory by its first block, checks
 // each block it plays against the copy's record of the console bytes, and reads the copy in place of the ADPCM.

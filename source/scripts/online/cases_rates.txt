@@ -1,0 +1,46 @@
+# Online co-op, the test set: ANY RESOLUTION AND ANY FRAME RATE for host and friend (tools/lane.sh, one pair at a
+# time: this is about speed). -HostFps / -JoinFps: 60 unless given; 1 is the monitor's own rate, 0 is No limit.
+# Read with tools/onlineread.py (pictures a second sent and shown, their age, the stick's way) and tools/walkspeed.py
+# (the game's speed must not depend on either rate). The No limit pairs are short and the graphics card is watched.
+# All of them without the test's routers ("direct"): those are a python program that loses packets at 120 large
+# pictures a second on a busy PC (r26, 2026-12-23), and this set is about the game's speed.
+r01|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|direct
+r02|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostFps 120|direct
+r03|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-JoinFps 120|direct
+# (r03: the friend asks for more than the host's own setting and must get it; r03t is the twin, no more than the
+# host's own setting: sixty. r23: his monitor's rate. r24: the host with VSync on. r25: a host's PC that needs 12 ms
+# for a frame and cannot draw 120: it is tried, and both go back to an even sixty)
+r03t|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|S2_TEST_RATE_ASBEFORE=1|S2_TEST_SCRIPT_FROM_LEVEL=1|-JoinFps 120|direct
+r23|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-JoinFps 1|direct
+r24|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostVsync true -JoinFps 120|direct
+r25|90|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|XBE_TEST_FRAME_MS=12|S2_TEST_SCRIPT_FROM_LEVEL=1|-JoinFps 120|direct
+r04|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostFps 120 -JoinFps 120|direct
+r05|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostFps 1 -JoinFps 1|direct
+r06|60|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostFps 0|direct
+r07|60|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-JoinFps 0|direct
+r08|60|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostFps 0 -JoinFps 0|direct
+r09|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostVsync true -JoinVsync true|direct
+r10|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostVsync true -JoinVsync true -HostFps 0 -JoinFps 0|direct
+r11|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostWidth 640 -HostHeight 480 -JoinWidth 640 -JoinHeight 480|direct
+r12|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostWidth 1920 -HostHeight 1080|direct
+r13|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-JoinWidth 1920 -JoinHeight 1080|direct
+r14|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostWidth 2560 -HostHeight 1440 -HostFps 120 -JoinWidth 3840 -JoinHeight 2160|direct
+r15|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostWidth 3440 -HostHeight 1440 -JoinWidth 2560 -JoinHeight 1080|direct
+r16|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostWidth 1280 -HostHeight 1024 -JoinWidth 1920 -JoinHeight 1200|direct
+r17|60|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostWidth 3840 -HostHeight 2160 -HostFps 0 -JoinFps 120|direct
+r18|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostMode borderless -JoinMode fullscreen -HostWidth 1920 -HostHeight 1080 -JoinWidth 1600 -JoinHeight 900|direct
+r19|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostMode fullscreen -JoinMode borderless -HostWidth 1600 -HostHeight 900 -JoinWidth 1920 -JoinHeight 1080|direct
+r20|200|scripts/online/host_circles.txt|scripts/online/friend_circles.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostFps 120 -JoinFps 120|direct
+r21|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostWidth 3840 -HostHeight 1600 -HostFps 1 -JoinWidth 1920 -JoinHeight 1080|direct
+r22|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostWidth 3840 -HostHeight 1600 -HostFps 1 -JoinWidth 2560 -JoinHeight 1440 -JoinFps 1|direct
+# Large windows and high rates, where the graphics card packs and unpacks the picture (r26: 1440p at 120, r27: 4K at
+# sixty); the twins do it on the processor, as every version did before (S2_NET_PLAIN_VIDEO). r28: a window wider
+# than the video format allows (4096): the same shape with fewer rows. r29: only the friend's card can, r30: only the
+# host's can.
+r26|80|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-JoinWidth 2560 -JoinHeight 1440 -JoinFps 120|direct
+r26t|80|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|S2_NET_PLAIN_VIDEO=1|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_NET_PLAIN_VIDEO=1|-JoinWidth 2560 -JoinHeight 1440 -JoinFps 120|direct
+r27|80|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-JoinWidth 3840 -JoinHeight 2160|direct
+r27t|80|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|S2_NET_PLAIN_VIDEO=1|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_NET_PLAIN_VIDEO=1|-JoinWidth 3840 -JoinHeight 2160|direct
+r28|80|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-JoinWidth 5120 -JoinHeight 1440|direct
+r29|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|S2_NET_PLAIN_VIDEO=1|S2_TEST_SCRIPT_FROM_LEVEL=1|-JoinWidth 1920 -JoinHeight 1080|direct
+r30|75|scripts/online/host_circles.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_NET_PLAIN_VIDEO=1|-JoinWidth 1920 -JoinHeight 1080|direct

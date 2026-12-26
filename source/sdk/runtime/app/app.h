@@ -36,7 +36,8 @@ struct Settings {
 
 Settings& Get();
 void Load();
-void Save();
+void Save();           // the settings as they are now go to the settings file (written by a thread of its own)
+void FlushSettings();  // ... and are on the disk when this comes back: before the process ends
 void LogSettings();  // every setting, as the settings file has them
 void LogSystem();    // the machine and the settings, at a run's start
 void ApplyDisplay();  // any thread
@@ -125,5 +126,17 @@ extern const GameInfo kGame;
 
 // sleeps out the rest of the frame for the fps cap
 void Pace();
+// [local change, The Suffering: Ties That Bind] Frames a second somebody needs of this game at least (an online game's
+// joined player whose Frame rate setting asks for more than this PC's): while it is set Pace goes no slower than
+// this, whatever the cap says. 0: nobody.
+inline std::atomic<uint32_t> g_pace_floor{0};
+// [local change, The Suffering: Ties That Bind] The refresh rate of the monitor the game's window is on (0: not
+// known). Any thread: its own reading, not the one Pace keeps.
+uint32_t MonitorRate();
+// [local change, The Suffering: Ties That Bind] A game whose window shows something else than its own frames for a
+// while (an online game's joined player: the host's pictures) keeps the title standing still meanwhile. Asked on
+// the title's thread after every frame it has shown: while the answer is true the frame is presented again (the
+// call itself waits for the next thing to show), and the title goes on with its next frame when it is false.
+inline bool (*g_hold_frame)() = nullptr;
 
 }  // namespace app

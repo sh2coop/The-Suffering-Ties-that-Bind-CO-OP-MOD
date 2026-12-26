@@ -83,6 +83,7 @@ uint32_t PlayerOf(int who);                  // the Player (class object) of pla
 uint32_t DoublePlayerOf(int who);            // the Player of that player's stand-in, 0 when none
 bool DoubleOut(int who);                     // ... and it is out (its owner is in first person)
 void LevelFileOpened(const std::string& name);  // coop.cpp: a level's .lvl file is opened (the name in capitals)
+uint32_t P2Setting(int which);               // Player 2's own settings as they hold now (3: his character)
 }
 
 namespace game_chief {  // chief.cpp: Chief's body from the owner's zip
@@ -683,7 +684,8 @@ fs::path Replace(const std::vector<std::string>& parts) {
 // ---- the players' models --------------------------------------------------------------------------------------------
 uint32_t Want(int who) {
     static const char* env[2] = {std::getenv("S2_P1_CHARACTER"), std::getenv("S2_P2_CHARACTER")};
-    uint32_t c = env[who] ? uint32_t(std::atoi(env[who])) : who ? g_p2_body : g_p1_body;
+    // (Player 2's is the joined player's own in an online game: coop.cpp, P2Setting)
+    uint32_t c = env[who] ? uint32_t(std::atoi(env[who])) : who ? game_coop::P2Setting(3) : g_p1_body;
     return (c == 2 && !g_chief) || c > 2 ? 0 : c;
 }
 uint32_t g_blackmore_resource = 0;

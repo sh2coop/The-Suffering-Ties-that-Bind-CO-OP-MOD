@@ -1,0 +1,10 @@
+# The joined player of an online test game who comes in while the host's pause menu is up (host_paused_early.txt).
+# Times from the moment the host's level is on his screen, which is the moment he is in. He tries his stick and
+# his START in Player 1's pause menu (nothing may happen), and walks when the game goes on.
+3 !MARK:f_host_paused
+5 LS 1
+7 START 0.2
+9 !MARK:f_after_my_start
+24 !MARK:f_after_resume
+26 LS 1.5
+30 RSR 1

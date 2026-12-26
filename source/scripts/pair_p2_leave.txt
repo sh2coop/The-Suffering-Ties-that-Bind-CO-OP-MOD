@@ -1,0 +1,8 @@
+# The joined player of an online test game who leaves: walks, then holds BACK for two and a half seconds, and after
+# that presses buttons his own game's main menu answers to (times from the moment the host's level is on his
+# screen; the presses after the leaving go to his own menu: RIGHT twice, from Continue to Archives)
+4 LS 1.5
+8 RT 1
+14 BACK 2.5
+20 RIGHT
+22 RIGHT

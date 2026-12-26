@@ -1,0 +1,6 @@
+# The joined player of an online test game (times from the moment the host's level is on his screen): the test
+# takes his health away fifteen seconds into the level (S2_COOP_HURT2=900,0), and he closes his game at 18 s, while
+# he is down.
+8 LS 1.5
+17 !MARK:f_down
+18 !QUIT

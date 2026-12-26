@@ -178,6 +178,8 @@ public:
     void Present(const Surface& front) override {
         auto t = Clock::now();
         Cmd c{Op::Present};
+        c.a = g_frame_layout.exchange(0);  // [local change, The Suffering: Ties That Bind] how this frame is laid out
+        c.b = g_friend.tag.load();         // ... and the title's number for it (the joined player's picture carries it)
         c.s1 = front;
         c.s1.header = Header(front.header);
         cur_->cmds.push_back(c);
@@ -445,7 +447,11 @@ private:
             case Op::Draw: inner_->Draw(state_, c.a, c.b, c.c, c.d ? data : nullptr); break;
             case Op::Clear: inner_->Clear(state_, c.a, c.size ? data : nullptr, c.b, c.c, c.f, c.d); break;
             case Op::Copy: inner_->Copy(c.s1, c.s2, c.a, c.b, c.c); break;
-            case Op::Present: inner_->Present(c.s1); break;
+            case Op::Present:
+                g_frame_layout_now = c.a;  // [local change, The Suffering: Ties That Bind]
+                g_friend_tag_now = c.b;
+                inner_->Present(c.s1);
+                break;
             case Op::Sync: inner_->Sync(c.a, c.b); break;
             case Op::RecordLate: inner_->RecordLate(c.a); break;
             case Op::StreamSnapshot: inner_->StreamSnapshot(c.a); break;

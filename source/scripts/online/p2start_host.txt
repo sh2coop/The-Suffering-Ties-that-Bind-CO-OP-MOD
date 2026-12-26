@@ -1,0 +1,35 @@
+# Player 1 of an online test game is in his own pause menu, and the friend presses START three times meanwhile
+# (p2start_friend.txt): with the Options list up, on the Display and Co-op page with the Resolution row in focus,
+# and in the question of Quit Game with "Quit Without Saving" in focus. A mark before and after each: the friend's
+# START must change nothing there (until 2026-12-23 it was Player 1's START for the game: it closed his menu,
+# stepped the row and chose the entry). Times from the moment the level is in play; S2_MENU_TRACE=1 shows what each
+# press met.
+8 LS 1.5
+20 START 0.2
+21.5 DOWN
+22.3 DOWN
+23.1 DOWN
+23.9 DOWN
+25 A 0.2
+26.5 !MARK:options_before
+31 !MARK:options_after
+32 DOWN
+33 DOWN
+34 A 0.2
+36 DOWN
+37 DOWN
+38.5 !MARK:page_before
+43 !MARK:page_after
+44 B 0.2
+46 B 0.2
+47.5 DOWN
+48.3 DOWN
+49.5 A 0.2
+51 UP
+52 !MARK:quit_before
+57 !MARK:quit_after
+58 DOWN
+59 A 0.2
+61 B 0.2
+63 !MARK:end
+64 LS 1.5

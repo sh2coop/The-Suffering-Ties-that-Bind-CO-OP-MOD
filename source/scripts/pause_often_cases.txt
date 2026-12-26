@@ -1,0 +1,8 @@
+# The pause screen's last entry must say "Co-op" every time (menu.cpp WordsOf; tools\matrix.ps1): 2 of 83 pause screens said
+# "Friends". With the twins (t: as it was) the log names the ones it did not see. tools\pausewords.py reads them.
+p1 | 03_Streets_South\03a_Streets | 190 | scripts\pause_often_1.txt | | S2_COOP=1;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_SCRIPT_WAITS=1;S2_MENU_TRACE=1 |
+p2 | 03_Streets_South\03a_Streets | 190 | scripts\pause_often_2.txt | | S2_COOP=1;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_SCRIPT_WAITS=1;S2_MENU_TRACE=1 |
+p3 | 03_Streets_South\03a_Streets | 190 | scripts\pause_often_3.txt | | S2_COOP=0;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_SCRIPT_WAITS=1;S2_MENU_TRACE=1 |
+p1t | 03_Streets_South\03a_Streets | 190 | scripts\pause_often_1.txt | | S2_COOP=1;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_SCRIPT_WAITS=1;S2_MENU_TRACE=1;S2_TEST_WORDS_ASBEFORE=1 |
+p2t | 03_Streets_South\03a_Streets | 190 | scripts\pause_often_2.txt | | S2_COOP=1;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_SCRIPT_WAITS=1;S2_MENU_TRACE=1;S2_TEST_WORDS_ASBEFORE=1 |
+p3t | 03_Streets_South\03a_Streets | 190 | scripts\pause_often_3.txt | | S2_COOP=0;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_SCRIPT_WAITS=1;S2_MENU_TRACE=1;S2_TEST_WORDS_ASBEFORE=1 |

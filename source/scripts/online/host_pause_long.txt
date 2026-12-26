@@ -1,0 +1,8 @@
+# Player 1 of an online test game has his pause menu up from 20 to 40 s; the friend drops out meanwhile.
+8 LS 1.5
+20 START 0.2
+30 !MARK:h_in_pause
+40 START 0.2
+42 !MARK:h_resumed
+44 LS 1.5
+48 RSR 1

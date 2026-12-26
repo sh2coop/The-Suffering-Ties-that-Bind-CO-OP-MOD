@@ -1,0 +1,9 @@
+# Split screen: Player 2 opens his pause menu and his settings page, changes his look, and his controller is
+# unplugged for good with the page up.
+14 START 0.2
+16 DOWN
+17 DOWN
+18 DOWN
+19.5 A 0.2
+22 RIGHT
+25 !UNPLUG

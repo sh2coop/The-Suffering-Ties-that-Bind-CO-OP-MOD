@@ -1,0 +1,8 @@
+# The main menu's Co-op entry (left twice, A: the Display and Co-op page at its Co-op row), then right twice on the
+# row: Off, Split screen, Online (times from the game's start). For the test of the settings file's writer: every
+# change of a row saves the settings, and with XBE_TEST_SETTINGS_STALL=3000 each write takes three seconds.
+28 LEFT
+29.2 LEFT
+31 A
+34 RIGHT
+35.5 RIGHT

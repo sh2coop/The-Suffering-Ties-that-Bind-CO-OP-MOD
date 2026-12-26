@@ -192,6 +192,9 @@ bool ReadGameFile(const std::string& xbox_path, std::vector<uint8_t>& out);  // 
 // boot
 bool Boot(std::vector<uint8_t> xbe, const std::string& xbe_name, const std::string& game_dir, const std::string& data_dir);
 [[noreturn]] void Shutdown(int code);
+// The title's last words: called once before the process ends in Shutdown or hands over to a new one in Relaunch
+// (nothing else of the title's runs then: the process ends without unwinding). It must come back quickly.
+inline void (*g_last_words)() = nullptr;
 // the executable recompiled from an Xbox image path (D:\\default.xbe), null when there is none
 const char* ImageExe(std::string xbe_path);
 [[noreturn]] void Relaunch(const char* exe);

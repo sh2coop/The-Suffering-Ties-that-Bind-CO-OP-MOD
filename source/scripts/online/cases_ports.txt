@@ -1,0 +1,50 @@
+# Online co-op, the test set: A ROUTER CHANGES ITS PORT IN THE MIDDLE OF A GAME, and lines that only stall
+# (tools/lane.sh; "rebind=30": the router forgets its ports 30 s after the two games met; "poison": it remembers
+# what it did not let in; "newip": it has another address afterwards too). Read with tools/dropread.py. The friend
+# must be back as Player 2 by himself; in the twins (the cure switched off) he must not.
+g01|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,rebind=30
+g01t|150|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_FRESH_ASBEFORE=1|-|one,port,poison|one,port,rebind=30
+g02|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,rebind=30|one,port,poison
+g02t|150|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_FRESH_ASBEFORE=1|-|one,port,rebind=30|one,port,poison
+# the host's new address reaches the meeting point 2.5 s late: the call starts over (g03t: without that; g03f: the
+# new ports come in a row, as Windows gives them, and the next one is one the host's game has rung already: both
+# twins must lose him for good)
+g03|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|S2_TEST_HOST_TELL_LATE=2500|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,rebind=30|one,port,poison
+g03t|150|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|S2_TEST_HOST_TELL_LATE=2500|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_MOVED_ASBEFORE=1|-|one,port,rebind=30|one,port,poison
+g03f|150|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|S2_TEST_HOST_TELL_LATE=2500|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_FAR_ASBEFORE=1|-|one,port,rebind=30|one,port,poison
+g04|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,rebind=30,newip=127.L.10.9
+g05|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison,rebind=30
+g06|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison,rebind=30|one,port,poison
+# a host's router that lets any port of a known address in, or anybody: the game is heard again on the port of before
+g07|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,open|one,port,rebind=30
+g08|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,address|one,port,rebind=30
+# a friend joins again after a game was lost for good (the first copy plays without the cure): with it, and without
+g09|160|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_FRESH_ASBEFORE=1|-Again 98 -AgainVars S2_TEST_FRESH_ASBEFORE=|one,port,poison|one,port,rebind=30
+g09t|160|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_FRESH_ASBEFORE=1|-Again 98|one,port,poison|one,port,rebind=30
+g10|160|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_FRESH_ASBEFORE=1|-Again 98 -AgainVars S2_TEST_FRESH_ASBEFORE=|one,port,rebind=30|one,port,poison
+g10t|160|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_FRESH_ASBEFORE=1|-Again 98|one,port,rebind=30|one,port,poison
+# both routers change at once; the host's gets a new address; the meeting point names the friend 4 s late
+g11|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison,rebind=30|one,port,poison,rebind=30
+g12|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,rebind=30,newip=127.L.10.9|one,port,poison
+g13|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|MEETLATE=4|one,port,poison|one,port,poison,rebind=30
+# routers that give every destination a port of its own
+g14|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|sequential,port,rebind=30
+# (g15: the call starts over behind a counting router. It must ask the address servers from the new port before it
+# knocks; g15t knocks first, as before 2026-12-23, and he must be lost for good. The host's new address reaches the
+# meeting point late, so that every such call starts over, and the friend's router has other customers)
+g15|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|S2_TEST_HOST_TELL_LATE=1500|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison,rebind=30|sequential,port,busy=12
+g15t|150|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|S2_TEST_HOST_TELL_LATE=1500|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_HELD_ASBEFORE=1|-|one,port,poison,rebind=30|sequential,port,busy=12
+# (a friend's router that hands its ports out at random, and a host's that lets any port of a known address in)
+g16|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,address,rebind=30|random,port
+g17|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,address|random,port,rebind=30
+# the friend's port dies while his line is fine (no router change): once with its twin, and twice
+s01|90|scripts/online/host_walk.txt|scripts/online/friend_spoil.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison
+s01t|120|scripts/online/host_walk.txt|scripts/online/friend_spoil.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_FRESH_ASBEFORE=1|-|one,port,poison|one,port,poison
+s02|110|scripts/online/host_walk.txt|scripts/online/friend_spoil_twice.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison
+# lines that only stall: the friend's for 3 and 6 s, one way each, the host's for 3 and 6 s
+t01|70|scripts/online/host_walk.txt|scripts/online/friend_silent3.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison
+t02|75|scripts/online/host_walk.txt|scripts/online/friend_silent6.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison
+t03|70|scripts/online/host_walk.txt|scripts/online/friend_deaf3.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison
+t04|70|scripts/online/host_walk.txt|scripts/online/friend_mute3.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison
+t05|70|scripts/online/host_silent3.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison
+t06|75|scripts/online/host_silent6.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison

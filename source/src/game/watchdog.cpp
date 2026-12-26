@@ -41,6 +41,10 @@ namespace game_frames { uint64_t Count(); }  // hooks.cpp: frames the game has f
 
 namespace game_watchdog {
 namespace {
+// Presents made while the game stands still on purpose (an online game's joined player: his window shows the host's
+// pictures and his own game waits, net.cpp HoldFrame): they count as frames here, or twenty seconds into every joined
+// game the log got a freeze report (the first test of it, 2026-12-22).
+std::atomic<uint64_t> g_held{0};
 constexpr int kQuietSeconds = 20;   // the longest level load seen takes about 8 s
 constexpr int kStartSeconds = 30;   // the first frame comes about 2 s after start (the logos), or after a level load
 constexpr int kMaxFrames = 48;
@@ -277,7 +281,7 @@ void Report(double quiet) {
 
 void Run() {
     using clock = std::chrono::steady_clock;
-    uint64_t last = game_frames::Count();
+    uint64_t last = game_frames::Count() + g_held.load();
     auto moving = clock::now();
     bool seen_frames = false, reported = false;
     // S2_FREEZE_REPORT_AT=<seconds>: one report at that time whatever the game is doing, to check the report itself
@@ -290,7 +294,7 @@ void Run() {
             test_at = 0;
             Report(0);
         }
-        uint64_t now = game_frames::Count();
+        uint64_t now = game_frames::Count() + g_held.load();
         bool frames = now != last;
         last = now;
         if (frames) {
@@ -376,6 +380,8 @@ void Watch() {
     }
 }
 }  // namespace
+
+void Held() { g_held++; }
 
 // GameInfo::init
 void Init() {

@@ -702,6 +702,17 @@ uint32_t PostBuffer() {
 }
 }  // namespace
 
+// [local change, The Suffering: Ties That Bind] app::g_hold_frame: the title stands still here, the frame it has just
+// shown presented again each time the game says so (the joined player of an online game: the renderer puts the
+// host's newest picture over it at every present). The title's thread has given up its turn (kernel/gate.h) and
+// holds this file's lock meanwhile, as it does while a frame waits for its time.
+static void HoldFrame(const gpu::Surface& front) {
+    while (app::g_hold_frame && app::g_hold_frame()) {
+        if (g_backend) g_backend->Present(front);
+        FramePresented();
+    }
+}
+
 HLE_STDCALL(D3DDevice_Swap, 1) {
     // [local change, The Suffering: Ties That Bind] kernel/gate.h, turns: the end of a frame is where the main thread
     // stands still (it waits for the frame before to be shown, then for the frame's time). The gate is given up
@@ -750,9 +761,11 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
         // whose memory is drawn to next; the scene buffer and its depth buffer are the targets again
         uint32_t post = PostBuffer(), front = g_buffers[0];
         frame_end.Out();
+        if (!kRenderThread) gpu::g_frame_layout_now = gpu::g_frame_layout.exchange(0), gpu::g_friend_tag_now = gpu::g_friend.tag.load();  // [local change, The Suffering: Ties That Bind] (the render thread carries it with the present)
         if (g_backend) g_backend->Present(SurfaceOf(post));
         FramePresented();
         app::Pace();
+        HoldFrame(SurfaceOf(post));  // [local change, The Suffering: Ties That Bind]
         uint32_t data = R32(post + 4), lk = R32(post + 8);
         W32(post + 4, R32(front + 4));
         W32(post + 8, R32(front + 8));
@@ -767,9 +780,11 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
         return n;
     }
     frame_end.Out();
+    if (!kRenderThread) gpu::g_frame_layout_now = gpu::g_frame_layout.exchange(0), gpu::g_friend_tag_now = gpu::g_friend.tag.load();  // [local change, The Suffering: Ties That Bind]
     if (g_backend) g_backend->Present(SurfaceOf(g_buffers[1]));
     FramePresented();
     app::Pace();
+    HoldFrame(SurfaceOf(g_buffers[1]));  // [local change, The Suffering: Ties That Bind]
     // like the XDK, the surfaces stay put and their memory rotates: titles keep back buffer pointers and copy its data
     uint32_t last = g_buffers[g_buffer_count - 1], data = R32(last + 4), lk = R32(last + 8);
     for (uint32_t i = g_buffer_count - 1; i > 0; i--) {
@@ -1707,6 +1722,16 @@ void LetterBeginNow() { g_letters.clear(); }
 // to the screen each frame and adds its glow to (flat grey with bands, since nothing has drawn the level into it).
 // On the console the page covers all of it. So when that first tile comes, in a frame with no world in it, the
 // frame outside the squeezed layout is cleared to black: once a frame. S2_NO_PAGE_BARS=1 leaves it (tests).
+// "Outside" is outside the tiles, not outside the layout: three tiles of 213 are 639 of the layout's 640 columns
+// (the last one is in the overscan edge no television showed, and a 4:3 picture's is cropped here, gpu BlitFrame).
+// With the black beginning at 640, a wide picture had the work picture's grey in that one column, a thin line
+// down the right side of the Options pages opened from the pause menu, 1.5 pixels of a 1280 wide picture and 4.5 of
+// a 3840 wide one (since the black was put in on 2026-12-01; found on 2026-12-23). And the black goes one of the
+// frame's own pixels under the tiles' edge, which are drawn after it and cover that: where the squeezed layout
+// begins between two pixels (a 16:10 picture: at 53.3) the black ended before it, a line down the left side, and
+// where the frame's drawn size is not a whole multiple (a 1280 x 1024 window draws 1365 x 1024, and a clear's
+// rectangle is cut to whole pixels of that, gpu ScaledRect) it ended a row before the page, a line along the top.
+// S2_PAGE_BARS_ASBEFORE=1: the black from the layout's edges, rounded away from the page (tests: the twin).
 bool g_page_bars_done = false;  // this frame's are cleared
 void PageBars(const uint8_t* vertices, uint32_t stride, uint32_t count, uint32_t rt) {
     const gpu::Flat2D& flat = gpu::g_flat2d;
@@ -1729,21 +1754,38 @@ void PageBars(const uint8_t* vertices, uint32_t stride, uint32_t count, uint32_t
     g_page_bars_done = true;
     uint32_t w = 640, h = 480;
     gpu::SurfaceSize(g_state.rt, w, h);
-    int32_t left = int32_t(std::floor(float(w) * 0.5f * (1 - flat.sx))), top = int32_t(std::floor(float(h) * 0.5f * (1 - flat.sy)));
+    // the squeezed layout in the frame: x' = ax * x + bx, y' = ay * y + by (ForDrawFlat), for a layout as large as
+    // the frame
+    float ax = flat.sx, bx = float(w) * 0.5f * (1 - flat.sx), ay = flat.sy, by = float(h) * 0.5f * (1 - flat.sy);
+    // the tiles' box in the frame: three across and two down, each as large as this first one
+    float tx0 = bx, ty0 = by, tx1 = bx + ax * 3 * x1, ty1 = by + ay * 2 * y1;
+    int32_t left = tx0 > 0 ? int32_t(std::ceil(tx0)) + 1 : 0, top = ty0 > 0 ? int32_t(std::ceil(ty0)) + 1 : 0;
+    int32_t right = int32_t(std::floor(tx1)) - 1, bottom = ty1 < float(h) ? int32_t(std::floor(ty1)) - 1 : int32_t(h);
+    static const bool as_before = std::getenv("S2_PAGE_BARS_ASBEFORE") != nullptr;
+    if (as_before) {
+        left = int32_t(std::floor(bx)), top = int32_t(std::floor(by));
+        right = int32_t(w) - left, bottom = int32_t(h) - top;
+    }
     int32_t rects[4][4];
     uint32_t n = 0;
     auto add = [&](int32_t a, int32_t b, int32_t c, int32_t d) {
         if (c > a && d > b) rects[n][0] = a, rects[n][1] = b, rects[n][2] = c, rects[n][3] = d, n++;
     };
     add(0, 0, left, int32_t(h));
-    add(int32_t(w) - left, 0, int32_t(w), int32_t(h));
+    add(right, 0, int32_t(w), int32_t(h));
     add(0, 0, int32_t(w), top);
-    add(0, int32_t(h) - top, int32_t(w), int32_t(h));
+    add(0, bottom, int32_t(w), int32_t(h));
     if (!n) return;
     gpu::State s = g_state;
     s.scissor_count = 0;
     g_backend->Clear(s, n, reinterpret_cast<const uint8_t*>(rects), gpu::kClearTarget, 0xFF000000, 1.0f, 0);
-    LOG_FIRST(1, "2d: a whole-screen page in a frame of another shape: the frame beside it is cleared (%d columns each side, %d rows)", left, top);
+    // (once for each shape of the frame: the numbers are what a picture of the page is checked against)
+    static float said_sx = 0, said_sy = 0;
+    if (said_sx != flat.sx || said_sy != flat.sy) {
+        said_sx = flat.sx, said_sy = flat.sy;
+        LOGI("2d: a whole-screen page in a frame of another shape: the frame beside it is cleared (of its %u x %u: columns 0 to %d and %d to %u, rows 0 to %d and %d to %u; "
+             "the page's tiles are %.2f to %.2f across and %.2f to %.2f down)", w, h, left, right, w, top, bottom, h, tx0, tx1, ty0, ty1);
+    }
 }
 
 // vertices: the draw's vertices where they are at hand (x and y lead each), else null
@@ -1784,7 +1826,9 @@ void ClassifyDraw(const uint8_t* vertices, uint32_t stride, uint32_t count) {
         whole = x0 <= 1.0f && y0 <= 1.0f && x1 >= float(w) - 1.0f && y1 >= float(h) - 1.0f;
         g_flat_middle = (y0 + y1) * 0.5f;
         static const bool halves_only = std::getenv("S2_NO_BIG_2D") != nullptr;  // tests: as before
-        g_flat_big = !whole && !halves_only && gpu::g_flat2d.half && x1 - x0 >= float(w) * 0.3f && y1 - y0 >= float(h) * 0.3f;
+        // (not with the views stacked: each is a whole picture of its own there, and a picture for both players
+        // goes into each view like the rest of its layer)
+        g_flat_big = !whole && !halves_only && gpu::g_flat2d.half && !gpu::g_views.stacked && x1 - x0 >= float(w) * 0.3f && y1 - y0 >= float(h) * 0.3f;
         g_flat_skip = g_flat_big && gpu::g_flat2d.half == 2;
     }
     g_flat_cover = whole && gpu::g_flat2d.cover && gpu::g_flat2d.half;  // [local change, The Suffering: Ties That Bind]
@@ -1837,6 +1881,19 @@ const gpu::State& ForDrawSplit();
 // the state a draw goes out with: as set, moved for a split-screen HUD (gpu::g_hud_split), squeezed for a 2D layer
 // that keeps its shape (gpu::g_flat2d)
 const gpu::State& ForDrawFlat();
+// [local change, The Suffering: Ties That Bind] A view's rectangle (gpu::g_views; half 1 or 2) in a target of
+// w x h, as a box of whole pixels. (Two views side by side come out as they always did: the left one from 0 to
+// w / 2, the right one from there, all the rows.) Half 3, a view that is not in the frame: one pixel in the
+// corner, which the picture's edge crop hides.
+void ViewBox(int half, uint32_t w, uint32_t h, uint32_t& x0, uint32_t& y0, uint32_t& x1, uint32_t& y1) {
+    if (half == 3) {
+        x0 = y0 = 0, x1 = y1 = 1;
+        return;
+    }
+    const float* r = gpu::g_views.rect[half == 2 ? 1 : 0];
+    x0 = uint32_t(float(w) * r[0]), y0 = uint32_t(float(h) * r[1]);
+    x1 = std::min(w, x0 + uint32_t(float(w) * r[2])), y1 = std::min(h, y0 + uint32_t(float(h) * r[3]));
+}
 // [local change, The Suffering: Ties That Bind] the draw's state, a letter moved for even spacing (LetterShift)
 const gpu::State& ForDraw() {
     const gpu::State& s = ForDrawFlat();
@@ -1847,14 +1904,17 @@ const gpu::State& ForDraw() {
     if (int half = gpu::g_clip_half) {  // (gpu::g_clip_half: one view's share of a pass over the whole frame)
         uint32_t w = 640, h = 480;
         gpu::SurfaceSize(g_state.rt, w, h);
-        uint32_t x0 = uint32_t(half - 1) * (w / 2), x1 = x0 + w / 2;
+        uint32_t x0, y0, x1, y1;
+        ViewBox(half, w, h, x0, y0, x1, y1);
         if (!t.scissor_count) {
             t.scissor_count = 1;
-            t.scissors[0] = x0, t.scissors[1] = 0, t.scissors[2] = x1, t.scissors[3] = h;
+            t.scissors[0] = x0, t.scissors[1] = y0, t.scissors[2] = x1, t.scissors[3] = y1;
         } else {
             for (uint32_t i = 0; i < t.scissor_count && i < 8; i++) {
                 t.scissors[i * 4 + 0] = std::clamp(t.scissors[i * 4 + 0], x0, x1);
+                t.scissors[i * 4 + 1] = std::clamp(t.scissors[i * 4 + 1], y0, y1);
                 t.scissors[i * 4 + 2] = std::clamp(t.scissors[i * 4 + 2], x0, x1);
+                t.scissors[i * 4 + 3] = std::clamp(t.scissors[i * 4 + 3], y0, y1);
             }
         }
     }
@@ -1873,15 +1933,20 @@ const gpu::State& ForDrawFlat() {
     bool in_half = false;
     if (flat.half && g_split && g_flat_big) {  // a picture for both: the whole frame, as without halves
         if (!flat.on) return base;
-    } else if (flat.half && g_split) {  // into one half (the layer of a frame with a world: see ClassifyDraw)
+    } else if (flat.half && g_split) {  // into one view (the layer of a frame with a world: see ClassifyDraw)
         in_half = true;
-        float half = float(w) * 0.5f;
-        ax = 0.5f * flat.half_sx;
-        bx = float(flat.half - 1) * half + half * 0.5f * (1 - flat.half_sx);
-        ay = flat.half_sy;
+        // the view's rectangle in the frame, and the layout squeezed in it (gpu::g_views: side by side, the left
+        // or the right half; stacked, the upper or the lower)
+        int v = flat.half == 2 ? 1 : 0;
+        const float* r = gpu::g_views.rect[v];
+        float hsx = gpu::g_views.sx[v], hsy = gpu::g_views.sy[v];
+        float rx = float(w) * r[0], ry = float(h) * r[1], rw = float(w) * r[2], rh = float(h) * r[3];
+        ax = r[2] * hsx;
+        bx = rx + rw * 0.5f * (1 - hsx);
+        ay = r[3] * hsy;
         bool top = g_flat_middle >= 0 && g_flat_middle < float(h) / 3, bottom = g_flat_middle > float(h) * 2 / 3;
-        by = top ? 0.0f : bottom ? float(h) * (1 - ay) : float(h) * 0.5f * (1 - ay);
-        if (g_flat_cover) ax = 0.5f, bx = float(flat.half - 1) * half, ay = 1, by = 0;  // the whole picture onto the half
+        by = ry + (top ? 0.0f : bottom ? rh * (1 - hsy) : rh * 0.5f * (1 - hsy));
+        if (g_flat_cover) ax = r[2], bx = rx, ay = r[3], by = ry;  // the whole picture onto the view
     } else if (!flat.on) {
         return base;
     }
@@ -1907,14 +1972,17 @@ const gpu::State& ForDrawFlat() {
     // one, and one player's notice crossed the other player's picture on its way in. (Seen in the audit of
     // 2026-11-28, run audit_form_p1: "Shotgun" in Player 2's half while Player 1's notice slid in.)
     if (in_half) {
-        uint32_t x0 = uint32_t(flat.half - 1) * (w / 2), x1 = x0 + w / 2;
+        uint32_t x0, y0, x1, y1;
+        ViewBox(flat.half == 2 ? 2 : 1, w, h, x0, y0, x1, y1);
         if (!f.scissor_count) {
             f.scissor_count = 1;
-            f.scissors[0] = x0, f.scissors[1] = 0, f.scissors[2] = x1, f.scissors[3] = h;
+            f.scissors[0] = x0, f.scissors[1] = y0, f.scissors[2] = x1, f.scissors[3] = y1;
         } else {
             for (uint32_t i = 0; i < f.scissor_count && i < 8; i++) {
                 f.scissors[i * 4 + 0] = std::clamp(f.scissors[i * 4 + 0], x0, x1);
+                f.scissors[i * 4 + 1] = std::clamp(f.scissors[i * 4 + 1], y0, y1);
                 f.scissors[i * 4 + 2] = std::clamp(f.scissors[i * 4 + 2], x0, x1);
+                f.scissors[i * 4 + 3] = std::clamp(f.scissors[i * 4 + 3], y0, y1);
             }
         }
     }

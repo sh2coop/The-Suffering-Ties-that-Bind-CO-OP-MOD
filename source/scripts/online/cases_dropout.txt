@@ -1,0 +1,39 @@
+# Online co-op, the test set: EVERY WAY OF DROPPING OUT (tools/lane.sh). Read with tools/dropread.py and the logs.
+# the friend closes his game and comes back with the same code
+d01|95|scripts/online/host_walk.txt|scripts/online/friend_quit.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-Again 55|one,port,poison|one,port,poison
+# the friend's game is killed, and he comes back
+d03|100|scripts/online/host_walk.txt|scripts/online/friend_kill.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-Again 60|one,port,poison|one,port,poison
+# he restarts his game within the ten seconds his place is kept: let in at once, the same Player 2; its twin is refused
+d03b|80|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-Again 38|one,port,poison|one,port,poison
+d03c|80|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|S2_TEST_AGAIN_ASBEFORE=1|S2_TEST_SCRIPT_FROM_LEVEL=1|-Again 38|one,port,poison|one,port,poison
+# his line: silent 15 s, sends nothing for 15 s, hears nothing for 15 s, silent 60 s
+d04|90|scripts/online/host_walk.txt|scripts/online/friend_silent15.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison
+d05|90|scripts/online/host_walk.txt|scripts/online/friend_mute15.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison
+d06|90|scripts/online/host_walk.txt|scripts/online/friend_deaf15.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison
+d07|110|scripts/online/host_walk.txt|scripts/online/friend_silent60.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison
+# his window: minimised, resized
+d08|80|scripts/online/host_walk.txt|scripts/online/friend_minimize.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+d09|90|scripts/online/host_walk.txt|scripts/online/friend_resize.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+# he joins while the host's pause menu is up; he leaves during a long pause of the host's
+d10|80|scripts/online/host_paused_early.txt|scripts/online/friend_joins_pause.txt|S2_MENU_TRACE=1|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_MENU_TRACE=1|-JoinAfter 30
+d11|80|scripts/online/host_pause_long.txt|scripts/online/friend_quit.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+# he closes his game while he is down (the host's log must have "coop: test: Player 2's health" before he leaves)
+d13|110|scripts/online/host_walk.txt|scripts/online/friend_quit30.txt|S2_COOP_HURT2=1277,0|S2_TEST_SCRIPT_FROM_LEVEL=1|-Again 70
+# the host quits to the main menu and begins a new game: the friend joins during it, after it, and is in while it happens
+d14|150|scripts/online/host_quit_load.txt|scripts/online/friend_late_marks.txt|S2_MENU_TRACE=1|-|-JoinAfter 50
+d15|170|scripts/online/host_quit_load.txt|scripts/online/friend_late_marks.txt|S2_MENU_TRACE=1|-|-JoinAfter 88
+d16|150|scripts/online/host_quit_load.txt|scripts/online/friend_back_in_scene.txt|S2_MENU_TRACE=1|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+# the host closes his game; is killed (the friend's game says so, and he can join again); silent 15 s and 60 s; minimised
+h01|70|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostQuit 45
+h02|110|scripts/online/host_walk.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostKill 45
+h02b|80|scripts/online/host_walk.txt|scripts/online/friend_back_after_kill.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-HostKill 45
+h04|95|scripts/online/host_silent15.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison
+h05|125|scripts/online/host_silent60.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison
+h06|80|scripts/online/host_minimize.txt|scripts/online/friend_plays_marks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+# a friend whose PC hears nothing while he walks: his controller is let go (w04 is the twin: he walks on)
+x04|80|scripts/online/host_waits.txt|scripts/online/friend_walk_deaf.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+x07|80|scripts/online/host_waits.txt|scripts/online/friend_walk_deaf5.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+x08|70|scripts/online/host_silent5.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+w03|85|scripts/online/host_waits.txt|scripts/online/friend_circle_deaf.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+w04|85|scripts/online/host_waits.txt|scripts/online/friend_circle_deaf.txt|S2_TEST_DEAF_ASBEFORE=1|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+w05|80|scripts/online/host_waits.txt|scripts/online/friend_circle_deaf5.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-

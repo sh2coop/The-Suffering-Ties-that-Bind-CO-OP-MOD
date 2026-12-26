@@ -1,0 +1,26 @@
+# Player 1 of an online test game moves the Co-op row once while the friend is in and leaves it at that: the page
+# asks, nothing ends, and after its four seconds the row is as it was. Then down and up the rows and back to the game.
+20 START 0.2
+21.5 DOWN
+22.3 DOWN
+23.1 DOWN
+23.9 DOWN
+25 A 0.2
+28 DOWN
+29.5 DOWN
+31 A 0.2
+34 DOWN
+36 RIGHT
+38 DOWN
+40 RIGHT
+41 !MARK:asked
+46 !MARK:after_ask
+47 DOWN
+48 DOWN
+49 UP
+50 UP
+52 B 0.2
+54 B 0.2
+56 B 0.2
+58 !MARK:resumed
+59 LS 1.5

@@ -1,0 +1,8 @@
+# Player 1 of an online test game walks a little and waits while the friend is in his own menus (times from the
+# moment the level is in play); late, he opens his own pause menu and closes it again.
+6 LS 1.5
+9 RSR 1
+75 START 0.2
+76.5 !MARK:h_own_pause
+78 START 0.2
+80 LS 1.5

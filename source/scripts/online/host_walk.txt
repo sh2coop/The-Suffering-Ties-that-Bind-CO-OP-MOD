@@ -1,0 +1,6 @@
+# the host of a pair test, in a level (times from the level's start): walks and turns now and then
+8 LS 2
+14 RSR 1.5
+30 LSL 1.5
+40 LS 1.5
+52 RSL 1.5

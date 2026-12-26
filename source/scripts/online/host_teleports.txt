@@ -1,0 +1,8 @@
+# Player 1 of an online test game (times from the moment the level is in play) walks a little, and after his friend's
+# teleport walks away and holds A, B, X and Y for five seconds himself: the teleport to Player 2
+8 LS 2
+34 !MARK:h_friend_creature
+70 LSD 4
+75 !MARK:h_away
+76 A+B+X+Y 5.6
+83 !MARK:h_beside_him

@@ -1,0 +1,43 @@
+# Online co-op, the test set: CONNECTING. Two hidden copies behind stand-in routers of every kind (tools/natsim.py),
+# played with tools/lane.sh. The friend's game joins by invite code, the careful way. What must come out is behind
+# each case: IN (the friend is Player 2 and has a picture) or NOT (no direct connection can be made, by design, or
+# the case is the twin of a cure with the cure switched off).
+# the host's router remembers what it did not let in (a provider's, as the owner's own line)
+z01|60|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port
+# NOT: the twin of the careful call (the knocks travel the whole way from the start)
+z02|80|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_OPENER_TTL=0|-|one,port,poison|one,port
+z03|60|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port|one,port,poison
+# NOT: opening packets that end before the friend's own router (a wrong count of hops) and a remembering router there
+z04|80|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_OPENER_TTL=1|-|one,port|one,port,poison
+z05|60|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison
+z06|70|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_OPENER_TTL=2|-|one,port,poison|one,port,hops=3
+z07|60|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port|one,port
+z08|60|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|moved,port|moved,port
+z09|60|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|sequential,port|one,port
+z10|60|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port|sequential,port
+z11|60|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|sequential,port|sequential,port
+z12|60|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|random,port|one,address
+z13|60|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,address|random,port
+z14|60|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,open|random,port
+# NOT: a router that hands its ports out at random against the usual strict kind, which lets in only the exact port
+z15|80|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|random,port|one,port
+# NOT: a router that counts its ports up against one that hands them out at random
+z16|80|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|sequential,port|random,address
+y03|50|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|sequential,port
+y04|70|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,hops=6
+# a host that asks the meeting point seldom (after a second without a caller)
+y05|70|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|S2_MEET_QUICK=1|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port
+# NOT: the twin of the long wait (the knocks travel the whole way after 8 s, before the host has heard of the caller)
+y06|80|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|S2_MEET_QUICK=1|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_OPEN_HOLD=8000|-|one,port,poison|one,port
+y07|50|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|sequential,port|one,port,poison
+y08|80|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_PROBE_LATE=1|-|sequential,port|one,port,poison
+y10|50|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|one,port,poison,hops=2
+y11|50|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|moved,port,poison|one,port
+# NOT: a remembering router against one that hands its ports out at random
+y14|80|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|-|S2_TEST_SCRIPT_FROM_LEVEL=1|-|one,port,poison|random,port
+x01|50|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|S2_MEET_FAST_MS=200|S2_TEST_SCRIPT_FROM_LEVEL=1|-|sequential,port|one,port,poison
+x02|80|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|S2_MEET_FAST_MS=200|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_PROBE_LATE=1|-|sequential,port|one,port,poison
+w01|50|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|S2_MEET_FAST_MS=200|S2_TEST_SCRIPT_FROM_LEVEL=1|-|sequential,port,skip=2|one,port,poison
+# NOT: the twin of "the ports after the named one are opened too, at once" (something else on the host's network took two ports)
+w02|80|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|S2_MEET_FAST_MS=200|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_TEST_PROBE_LATE=1|-|sequential,port,skip=2|one,port,poison
+w08|50|scripts/online/host_walk.txt|scripts/online/friend_walks.txt|S2_MEET_FAST_MS=200|S2_TEST_SCRIPT_FROM_LEVEL=1|-|sequential,port,skip=4|one,port,poison

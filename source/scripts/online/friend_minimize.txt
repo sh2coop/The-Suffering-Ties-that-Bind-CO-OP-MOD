@@ -1,0 +1,9 @@
+# The joined player of an online test game (times from the moment the host's level is on his screen): he
+# minimises his window at 20 s (his controller goes on: he walks at 24) and shows it again at 32.
+8 LS 1.5
+20 !MINIMIZE
+24 LS 1.5
+28 RSR 1
+32 !RESTORE
+36 LS 1.5
+40 !MARK:f_restored

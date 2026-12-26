@@ -1,0 +1,28 @@
+# The joining copy of a pair test at its own main menu (times from its start; -Join "" -JoinCode ""): to the Co-op
+# page as in join_by_menu.txt, Online, the Join row, A opens the code entry. The host's code is typed on the keyboard
+# and Enter joins at 47 s (S2_KEYS). He plays in the host's level, leaves with BACK held, and joins again from the
+# same row with the controller alone: A opens the entry with the code still in it, A joins. And once more.
+28 LEFT
+29.2 LEFT
+31 A
+34 RIGHT
+35.5 RIGHT
+38 DOWN
+40 DOWN
+41.5 A
+52 LS 2
+55 RSR 1.5
+58 RT 0.5
+61 BACK 2.6
+67 A
+69 A
+73 LS 2
+76 RSR 1.5
+79 RT 0.5
+82 LSL 2
+90 BACK 2.6
+96 A
+98 A
+102 LS 2
+105 RSR 1.5
+108 RT 0.5

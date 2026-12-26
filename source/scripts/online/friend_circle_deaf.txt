@@ -1,0 +1,6 @@
+# The joined player of an online test game walks in circles (stick forward, camera turning) and from 14 s on
+# nothing reaches his PC any more, while his controller still gets out with the sticks as they are. Until
+# 2026-12-23 he walked on in the host's game for the 45 s his own game waits; now the host lets his controller go.
+8 LS 60
+8 RSR 60
+14 !DEAF

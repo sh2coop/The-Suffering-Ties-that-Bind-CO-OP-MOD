@@ -1,0 +1,10 @@
+# The joined player of an online test game (times from the moment the host's level is on his screen): for three
+# seconds from 20 s on nothing his PC sends arrives, while it still hears the host. He walks in circles.
+8 LS 60
+8 RSR 60
+18 !MARK:f_before
+20 !MUTE 3
+22 !MARK:f_cut
+24 !MARK:f_1s_after
+28 !MARK:f_5s_after
+40 !MARK:f_later

@@ -1,0 +1,32 @@
+# Online co-op, the test set: BOTH PLAYERS' MENUS over the link (tools/lane.sh). Each game's log has what every
+# press met (S2_MENU_TRACE=1), and the scripts' marks are pictures of both windows.
+# the host goes through his pause menu and its pages with a friend in
+m01|130|scripts/online/host_tour_pause.txt|scripts/online/friend_walks.txt|S2_MENU_TRACE=1|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_MENU_TRACE=1|-
+# the friend goes through his own pause menu and his Options (his own entries only)
+m02|110|scripts/online/host_waits.txt|scripts/online/friend_tour_pause.txt|S2_MENU_TRACE=1|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_MENU_TRACE=1|-
+# both press START at once
+m03|95|scripts/online/both_start_host.txt|scripts/online/both_start_friend.txt|S2_MENU_TRACE=1|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+# the host changes his resolution rows and display settings with a friend in
+m04|120|scripts/online/host_rows_display.txt|scripts/online/friend_walks.txt|S2_MENU_TRACE=1|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+# the host switches Co-op off and on again with a friend in
+m05|100|scripts/online/host_coop_off_on.txt|scripts/online/friend_walks.txt|S2_MENU_TRACE=1|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_MENU_TRACE=1|-
+m06|85|scripts/online/host_coop_asks_only.txt|scripts/online/friend_walks.txt|S2_MENU_TRACE=1|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+# the host quits to the main menu and loads a save with a friend in
+m07|110|scripts/online/host_quit_load.txt|scripts/online/friend_walks.txt|S2_MENU_TRACE=1|S2_TEST_SCRIPT_FROM_LEVEL=1|-
+# the friend joins through his own menu with his controller (the code entry)
+m08|150|scripts/online/host_walk.txt|scripts/online/join_by_controller.txt|S2_MENU_TRACE=1|S2_MENU_TRACE=1|MENUJOIN
+# the friend's START while Player 1's pause menu is up (it must do nothing there)
+a01|95|scripts/online/p2start_host.txt|scripts/online/p2start_friend.txt|S2_MENU_TRACE=1|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_MENU_TRACE=1|-
+# Player 1 takes over a pause menu his friend left up (START held for two seconds)
+a02|110|scripts/online/takeover_host.txt|scripts/online/takeover_friend.txt|S2_MENU_TRACE=1|S2_TEST_SCRIPT_FROM_LEVEL=1;S2_MENU_TRACE=1|-
+# the friend is in his pause menu, or on a page of it, and goes: leaves, closes his game, is killed, his line is cut
+pa_leave|105|scripts/online/host_after_friend_pause.txt|scripts/online/friend_pause_leave.txt|S2_TEST_MARK_AT=12,20,30,38,44.5,48,56,61,68;S2_MENU_TRACE=1|-|-
+pa_quit|105|scripts/online/host_after_friend_pause.txt|scripts/online/friend_pause_quit.txt|S2_TEST_MARK_AT=12,20,30,38,44.5,48,56,61,68;S2_MENU_TRACE=1|-|-
+pa_kill|105|scripts/online/host_after_friend_pause.txt|scripts/online/friend_pause_kill.txt|S2_TEST_MARK_AT=12,20,30,38,44.5,48,56,61,68;S2_MENU_TRACE=1|-|-
+pa_silent|105|scripts/online/host_after_friend_pause.txt|scripts/online/friend_pause_silent.txt|S2_TEST_MARK_AT=12,20,30,38,44.5,48,56,61,68;S2_MENU_TRACE=1|-|-
+pa_page_quit|105|scripts/online/host_after_friend_page.txt|scripts/online/friend_page_quit.txt|S2_MENU_TRACE=1|-|-
+pa_page_kill|105|scripts/online/host_after_friend_page.txt|scripts/online/friend_page_kill.txt|S2_MENU_TRACE=1|-|-
+pa_page_silent5|105|scripts/online/host_after_friend_page.txt|scripts/online/friend_page_silent5.txt|S2_MENU_TRACE=1|-|-
+pa_silent5|105|scripts/online/host_after_friend_pause.txt|scripts/online/friend_pause_silent5.txt|S2_MENU_TRACE=1|-|-
+pa_mute|105|scripts/online/host_after_friend_pause.txt|scripts/online/friend_pause_mute.txt|S2_MENU_TRACE=1|-|-
+pa_deaf|105|scripts/online/host_after_friend_pause.txt|scripts/online/friend_pause_deaf.txt|S2_MENU_TRACE=1|-|-

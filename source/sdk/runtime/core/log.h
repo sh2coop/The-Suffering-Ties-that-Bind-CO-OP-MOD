@@ -13,6 +13,9 @@ enum class Level { Debug, Info, Warn, Error, Report };
 void Init(const std::string& dir, const std::string& prefix, bool append = false);
 void Write(Level lv, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 void Flush();
+// [local change, The Suffering: Ties That Bind] the writer brings everything logged so far to the disk now, and nobody
+// waits for it: for a thread of the game in play, which Flush holds for as long as the disk takes
+void Push();
 const std::string& Path();
 // [local change, The Suffering: Ties That Bind] the seconds a line written now would carry (other records of the
 // same session, written elsewhere, use the same clock)

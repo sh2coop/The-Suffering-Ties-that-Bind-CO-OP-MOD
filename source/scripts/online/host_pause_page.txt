@@ -1,0 +1,26 @@
+# Player 1 of an online test game opens the Display and Co-op page from the pause menu while the friend is in
+# (tools\pair.ps1; times from the moment the level is in play). Pause, down four to Options, A; down two to
+# Display and Co-op, A: the page, at its brightness. Down to the row that chooses the section, right: the Co-op
+# settings. Then down the rows to the last, which has the friend's PC name and the delay. B three times: back
+# to the game.
+20 START
+21.5 DOWN
+22.3 DOWN
+23.1 DOWN
+23.9 DOWN
+25 A
+28 DOWN
+29.5 DOWN
+31 A
+34 DOWN
+36 RIGHT
+38 DOWN
+40 DOWN
+42 DOWN
+44 DOWN
+46 DOWN
+48 DOWN
+52 B
+54 B
+56 B
+60 LS 1.5

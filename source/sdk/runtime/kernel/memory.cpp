@@ -12,6 +12,7 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <new.h>
 #else
 #include <sys/mman.h>
 #endif
@@ -81,8 +82,12 @@ bool Commit(uint32_t va, uint32_t size) {
     uint64_t end = (uint64_t(va) + size + kPage - 1) & ~uint64_t(kPage - 1);
     std::lock_guard<std::recursive_mutex> lock(g_lock);
 #ifdef _WIN32
-    if (!VirtualAlloc(g_base + first, size_t(end - first), MEM_COMMIT, PAGE_READWRITE)) {
-        LOGE("memory: commit %08X+%X failed", first, uint32_t(end - first));
+    while (!VirtualAlloc(g_base + first, size_t(end - first), MEM_COMMIT, PAGE_READWRITE)) {
+        // [local change, The Suffering: Ties That Bind] a PC that has no memory to give at this moment is asked again
+        // for a while, as `new` asks (app/main.cpp, MemoryRefused)
+        const DWORD why = GetLastError();
+        if ((why == ERROR_COMMITMENT_LIMIT || why == ERROR_COMMITMENT_MINIMUM || why == ERROR_NOT_ENOUGH_MEMORY || why == ERROR_NOT_ENOUGH_QUOTA) && _callnewh(size_t(end - first))) continue;
+        LOGE("memory: commit %08X+%X failed (%lu)", first, uint32_t(end - first), why);
         return false;
     }
 #else

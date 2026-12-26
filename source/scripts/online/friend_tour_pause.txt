@@ -1,0 +1,50 @@
+# The joined player of an online test game goes through his own pause menu (times from the moment the host's level
+# is on his screen: S2_TEST_SCRIPT_FROM_LEVEL=1). Pause; down to Options (Save, Load and Revert are Player 1's and
+# are passed over); the Options list, where only Display and Co-op is his: the focus goes there by itself (since
+# 2026-12-23), A: his page. He changes each of his rows (a change holds from the moment it is made) and leaves with
+# B. Back at the pause menu: Archives, then Co-op, which is his page again, where he changes his look once more.
+# START: the game goes on.
+10 LS 1.5
+14 START 0.2
+15.5 !MARK:f_pause
+16 DOWN
+17 A 0.2
+18.5 !MARK:f_options
+19 A 0.2
+20.5 !MARK:f_page
+21 RIGHT
+22.5 !MARK:f_character
+23 DOWN
+24 RIGHT
+25.5 !MARK:f_look
+26 DOWN
+27 LEFT
+28 LEFT
+29.5 !MARK:f_speed
+30 DOWN
+31 LEFT
+32 LEFT
+33 LEFT
+34.5 !MARK:f_volume
+35 B 0.2
+36.5 !MARK:f_back_in_options
+37 B 0.2
+38.5 !MARK:f_back_at_pause
+39 DOWN
+40 A 0.2
+41.5 !MARK:f_archives
+42 B 0.2
+43.5 !MARK:f_after_archives
+44 DOWN
+45 A 0.2
+46.5 !MARK:f_coop_again
+47 DOWN
+48 RIGHT
+49.5 !MARK:f_look_again
+50 B 0.2
+51.5 !MARK:f_left_page
+52 START 0.2
+53.5 !MARK:f_resumed
+54 LS 1.5
+57 RS 0.6
+59 RSD 0.6

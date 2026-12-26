@@ -1,0 +1,13 @@
+# The Resolution row of the Display and Co-op page, not selected and selected (times from the game's start).
+# Main menu: RIGHT twice to Options, A; in Options RIGHT twice to Display, A opens the page at its brightness.
+# Down once is the row that chooses the section, down again the Resolution row, down again Window mode.
+# With S2_TEST_DESKTOP=1920x1200 the row reads as on a 16:10 desktop: selected, it is the widest text of the page.
+28 RIGHT
+29.5 RIGHT
+31 A
+35 RIGHT
+36.5 RIGHT
+38 A
+42 DOWN
+44 DOWN
+47 DOWN

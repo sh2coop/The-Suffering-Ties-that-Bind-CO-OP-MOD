@@ -1,0 +1,251 @@
+# Every text of the Display and Co-op page, as it is put together in src\game\menu.cpp (and the notes of net.cpp and
+# meet.cpp that the page shows), with the longest names, codes and addresses there can be. A test game lays each
+# out with the game's own layout when the page is built (S2_TEST_MENU_FIT=<this file>) and its log says what the
+# game makes of it: "R" a row (one line, nine tenths of its box at most), "H" the instructions (five lines, all of
+# the text in them). Before the letter: "x" for a text that is meant not to fit (it shows that the check tells,
+# or it is a wording the page gives up for a shorter one), "?" for one of several wordings of a row, of which the
+# page shows the first that fits (said, not counted). A PC's name is fifteen characters at most; W is this font's
+# widest letter.
+#   sh tools/menufit.sh
+# ---- rows
+R Invite code:  none while in a friend's game
+R Invite code:  none while joined
+R Invite code:  WOLF-4271  (copied)
+R Invite code:  WWWW-0000  (copied)
+R Invite code:  one moment
+R Join:  with a friend's code
+R Join:  with a friend's code (WOLF-4271)
+R Join:  with a friend's code (WWWW-0000)
+R Join:  with the code WWWW-0000
+R Join:  a friend is in your game
+R Code:  [W]WWW-0000
+R Joined DESKTOP-M4W8QK2
+R Joined WWWWWWWWWWWWWWW
+R Calling DESKTOP-M4W8QK2...
+R Calling WWWWWWWWWWWWWWW...
+R Calling 192.168.100.100...
+R Address:  none entered
+R Address:  192.168.100.100:27025
+R Address:  [1]92.168.000.000
+R Volume when joined:  < 100% >
+R Hosting:  a friend's game is calling
+R Hosting:  nobody has joined yet
+R Not hosting:  no network on this PC
+? R Player 2:  FRIENDPC (direct, 444 ms)
+? R Player 2: FRIENDPC (direct, 444 ms)
+? R Host:  FRIENDPC (direct, 444 ms)
+? R Host: FRIENDPC (direct, 444 ms)
+? R Player 2:  FRIENDPC, 444 ms
+R Host:  FRIENDPC, 444 ms
+R Player 2:  SKYLINE-PC, 444 ms
+R Host:  SKYLINE-PC, 444 ms
+R Player 2:  DESKTOP-M4W8QK2, 444 ms
+R Host:  DESKTOP-M4W8QK2, 444 ms
+? R Player 2:  WWWWWWWWWWWWWWW, 444 ms
+? R Host:  WWWWWWWWWWWWWWW, 444 ms
+R FRIENDPC (direct, 444 ms)
+? R Player 2:  FRIENDPC (own network, 444 ms)
+? R Player 2: FRIENDPC (own network, 444 ms)
+? R Host:  FRIENDPC (own network, 444 ms)
+? R Host: FRIENDPC (own network, 444 ms)
+? R FRIENDPC (own network, 444 ms)
+? R Player 2:  FRIENDPC (on this PC, 444 ms)
+? R Player 2: FRIENDPC (on this PC, 444 ms)
+? R Host:  FRIENDPC (on this PC, 444 ms)
+? R Host: FRIENDPC (on this PC, 444 ms)
+? R FRIENDPC (on this PC, 444 ms)
+? R FRIENDPC, 444 ms
+R FRIENDPC
+? R Player 2:  SKYLINE-PC (direct, 444 ms)
+? R Player 2: SKYLINE-PC (direct, 444 ms)
+? R Host:  SKYLINE-PC (direct, 444 ms)
+? R Host: SKYLINE-PC (direct, 444 ms)
+? R SKYLINE-PC (direct, 444 ms)
+? R Player 2:  SKYLINE-PC (own network, 444 ms)
+? R Player 2: SKYLINE-PC (own network, 444 ms)
+? R Host:  SKYLINE-PC (own network, 444 ms)
+? R Host: SKYLINE-PC (own network, 444 ms)
+? R SKYLINE-PC (own network, 444 ms)
+? R Player 2:  SKYLINE-PC (on this PC, 444 ms)
+? R Player 2: SKYLINE-PC (on this PC, 444 ms)
+? R Host:  SKYLINE-PC (on this PC, 444 ms)
+? R Host: SKYLINE-PC (on this PC, 444 ms)
+? R SKYLINE-PC (on this PC, 444 ms)
+? R SKYLINE-PC, 444 ms
+R SKYLINE-PC
+? R Player 2:  DESKTOP-M4W8QK2 (direct, 444 ms)
+? R Player 2: DESKTOP-M4W8QK2 (direct, 444 ms)
+? R Host:  DESKTOP-M4W8QK2 (direct, 444 ms)
+? R Host: DESKTOP-M4W8QK2 (direct, 444 ms)
+? R DESKTOP-M4W8QK2 (direct, 444 ms)
+? R Player 2:  DESKTOP-M4W8QK2 (own network, 444 ms)
+? R Player 2: DESKTOP-M4W8QK2 (own network, 444 ms)
+? R Host:  DESKTOP-M4W8QK2 (own network, 444 ms)
+? R Host: DESKTOP-M4W8QK2 (own network, 444 ms)
+? R DESKTOP-M4W8QK2 (own network, 444 ms)
+? R Player 2:  DESKTOP-M4W8QK2 (on this PC, 444 ms)
+? R Player 2: DESKTOP-M4W8QK2 (on this PC, 444 ms)
+? R Host:  DESKTOP-M4W8QK2 (on this PC, 444 ms)
+? R Host: DESKTOP-M4W8QK2 (on this PC, 444 ms)
+? R DESKTOP-M4W8QK2 (on this PC, 444 ms)
+? R DESKTOP-M4W8QK2, 444 ms
+R DESKTOP-M4W8QK2
+? R Player 2:  WWWWWWWWWWWWWWW (direct, 444 ms)
+? R Player 2: WWWWWWWWWWWWWWW (direct, 444 ms)
+? R Host:  WWWWWWWWWWWWWWW (direct, 444 ms)
+? R Host: WWWWWWWWWWWWWWW (direct, 444 ms)
+? R WWWWWWWWWWWWWWW (direct, 444 ms)
+? R Player 2:  WWWWWWWWWWWWWWW (own network, 444 ms)
+? R Player 2: WWWWWWWWWWWWWWW (own network, 444 ms)
+? R Host:  WWWWWWWWWWWWWWW (own network, 444 ms)
+? R Host: WWWWWWWWWWWWWWW (own network, 444 ms)
+? R WWWWWWWWWWWWWWW (own network, 444 ms)
+? R Player 2:  WWWWWWWWWWWWWWW (on this PC, 444 ms)
+? R Player 2: WWWWWWWWWWWWWWW (on this PC, 444 ms)
+? R Host:  WWWWWWWWWWWWWWW (on this PC, 444 ms)
+? R Host: WWWWWWWWWWWWWWW (on this PC, 444 ms)
+? R WWWWWWWWWWWWWWW (on this PC, 444 ms)
+? R WWWWWWWWWWWWWWW, 444 ms
+R WWWWWWWWWWWWWWW
+R Player 2:  FRIENDPC, 444 ms
+R Host:  FRIENDPC, 444 ms
+R Player 2:  SKYLINE-PC, 444 ms
+R Host:  SKYLINE-PC, 444 ms
+R Player 2:  DESKTOP-M4W8QK2, 444 ms
+R Host:  DESKTOP-M4W8QK2, 444 ms
+? R Player 2:  WWWWWWWWWWWWWWW, 444 ms
+? R Host:  WWWWWWWWWWWWWWW, 444 ms
+R FRIENDPC (direct, 444 ms)
+R DESKTOP-M4W8QK2, 444 ms
+R Player 2:  FRIENDPC (direct, 31 ms)
+? R Player 2:  FRIENDPC (on this PC, 1 ms)
+R Player 2: FRIENDPC (on this PC, 1 ms)
+R <  Display settings  >
+R Resolution:  < Desktop 5120 x 1440 (32:9) >
+R Resolution:  < Desktop 3840 x 2160 (16:9) >
+R Resolution:  < 3840 x 2160 (16:9) >
+R < Desktop 5120 x 1440 (32:9) >
+? R Resolution:  < Desktop 1920 x 1200 (16:10) >
+? R Resolution: < Desktop 1920 x 1200 (16:10) >
+R Resolution:  < Desktop 1920 x 1200 >
+R Resolution:  < Desktop 4444 x 4444 >
+R Resolution:  Desktop 2560 x 1600 (16:10)
+R < Desktop 1920 x 1200 (16:10) >
+? R Resolution:  < Desktop 2560 x 1600 (16:10) >
+? R Resolution:  < Desktop 7680 x 4320 (16:9) >
+R < Desktop 7680 x 4320 (16:9) >
+R Resolution:  < 1920 x 1200 (16:10) >
+R Resolution:  < 5120 x 1440 (32:9) >
+R Window mode:  < Full screen >
+R Picture shape:  < Automatic >
+R HD textures:  < Automatic (4x) >
+R Co-op:  < Split screen >
+R Player 1 character:  < Blackmore >
+R Player 2 character:  < Blackmore >
+R Player 2 look speed:  < 100% >
+R Player 2 volume:  < 100% >
+R HD sound:  < On (being made, 100%) >
+# ---- the instructions: the rows of online play
+H To leave the game, hold BACK (keyboard: Backspace) for two seconds.
+H FRIENDPC is playing in your game. To join another game, set Co-op to Off first: that ends his.
+H DESKTOP-M4W8QK2 is playing in your game. To join another game, set Co-op to Off first: that ends his.
+x H WWWWWWWWWWWWWWW is playing in your game. To join another game, set Co-op to Off first: that ends his.
+H A friend is playing in your game. To join another game, set Co-op to Off first: that ends his.
+H DESKTOP-M4W8QK2 is playing in your game. Left or right once more ends the game for him.
+x H WWWWWWWWWWWWWWW is playing in your game. Left or right once more ends the game for him.
+H A friend is playing in your game. Left or right once more ends the game for him.
+H Split screen: two players on this PC, side by side. Player 2 uses the second controller.
+H Online: this PC hosts. Give a friend the invite code below, or join his game with his code. Nothing has to be set on a router.
+H Off: one player. Split screen: two players on this PC. Online: two players over the internet, each on his own PC.
+H DESKTOP-M4W8QK2 is playing in your game. The code stays as it is: if he drops out, he comes back with the same one.
+x H WWWWWWWWWWWWWWW is playing in your game. The code stays as it is: if he drops out, he comes back with the same one.
+H A friend is playing in your game. The code stays as it is: if he drops out, he comes back with the same one.
+H Tell your friend this code (A copies it). With this PC's kind of internet connection, joining fails with some routers on his side.
+H Tell your friend this code. He sets Co-op to Online, goes to Join and enters it. A copies the code. It is new each time the game is started.
+H Asking the meeting point for a code. It takes a moment.
+H Up and down change the letter or digit, left and right move. A joins, B cancels. A keyboard types the code, Ctrl+V pastes it, Enter joins.
+H Press A and enter the code your friend's game shows as its invite code. You play as Player 2 there, in his game and on his save.
+H Up and down change the digit, left and right move. A joins, B cancels. A keyboard types the numbers, Ctrl+V pastes an address, Enter joins.
+H Without a code, for a friend on your own home network: press A and enter his PC's address.
+H Without a code, for a friend on your own home network: press A and enter his PC's address. This PC's is 192.168.100.100.
+H Without a code, for a friend on your own home network: press A and enter his PC's address. This PC's is 192.168.100.100:27026.
+H Without a code, for a friend on your own home network. This PC is not on one: join with the invite code instead.
+H FRIENDPC plays as Player 2. He is in the game whenever a level is in play, and sees your pause menu and scenes.
+H DESKTOP-M4W8QK2 plays as Player 2. He is in the game whenever a level is in play, and sees your pause menu and scenes.
+x H WWWWWWWWWWWWWWW plays as Player 2. He is in the game whenever a level is in play, and sees your pause menu and scenes.
+H Your friend plays as Player 2. He is in the game whenever a level is in play, and sees your pause menu and scenes.
+H A friend's game showed your invite code and the two games are finding each other. It takes a few seconds.
+H This PC hosts, but its game gets no answer from the internet: a friend can only join from your own network, by address.
+H This PC hosts, but its game gets no answer from the internet. A firewall or a security program may be keeping it back.
+H This PC hosts. A friend joins with the invite code above and comes in as Player 2 when a level is in play. Just play meanwhile.
+H Starting to host.
+H How loud the host's game is on this PC while you are in it. Your own setting, kept on this PC.
+# ---- the instructions: what net.cpp and meet.cpp have to say (a host's name there is twenty characters at most)
+H You left the game.
+H No answer from DESKTOP-M4W8QK2. Is the game running there, with Co-op set to Online?
+H No answer from 192.168.100.100:27025. Is the game running there, with Co-op set to Online?
+H No direct connection could be made. This PC's internet connection uses another port for every destination, and your friend's does not let that in.
+H No direct connection could be made: this PC's game gets no answer from the internet. A firewall or a security program may be keeping it back.
+H Your friend's game did not answer. If it is still running and hosting, one of the two internet connections does not let a direct connection through.
+H The connection to DESKTOP-M4W8QK2 was lost.
+H DESKTOP-M4W8QK2 ended the game.
+H DESKTOP-M4W8QK2 has another version of the game. Both PCs need the same update.
+x H WWWWWWWWWWWWWWWWWWWW has another version of the game. Both PCs need the same update.
+H Somebody is playing with DESKTOP-M4W8QK2 already.
+H DESKTOP-M4W8QK2 is not hosting. Co-op must be set to Online there.
+H Code not found. Check it with your friend: a code stops working when the game there closes or stops hosting.
+H The meeting point cannot be reached. Check this PC's internet connection and try again.
+H That code is out of date: your friend's game has a new one. A game has a new code each time it is started.
+H No answer. Is the game running there, with Co-op set to Online?
+H The connection to your friend's game was lost.
+H Your friend ended the game.
+H Your friend's game is another version. Both PCs need the same update.
+H Somebody is playing in that game already.
+H That game is not hosting. Co-op must be set to Online there.
+H The port is not a number from 1 to 65535.
+H Cannot find that address.
+x H No answer from WWWWWWWWWWWWWWW. Is the game running there, with Co-op set to Online?
+H No answer from 192.168.100.100:27025. Is the game running there, with Co-op set to Online?
+H The connection to SKYLINE-PC was lost.
+H SKYLINE-PC has another version of the game. Both PCs need the same update.
+H Cannot host: the network could not be used on this PC.
+H The network could not be used on this PC.
+H The port in 192.168.100.100:99999 is not a number from 1 to 65535.
+H That is not an address. One looks like 192.168.1.20.
+H Cannot find 192.168.100.100.
+H No invite code: no meeting point is set up. A friend on your own network can join by address.
+H No invite code: the meeting point cannot be reached. Is this PC on the internet? A friend on your own network can join by address.
+H No invite code: the internet does not answer this game. A firewall may be in the way. A friend on your own network can join by address.
+H No invite code: no meeting point is set up.
+H No invite code: the meeting point cannot be reached. Is this PC on the internet?
+H No invite code: the internet does not answer this game. A firewall may be in the way.
+# ---- the instructions: the other sections of the page (they were there before online play)
+H How loud the game is on Player 2's own PC. It only changes Player 2.
+H Your volume, Player 2: how loud the host's game is on your own PC. Your own setting: your PC keeps it.
+H Player 2's own settings. Go down to choose your character and how you look around. Nothing here changes Player 1.
+H The picture's shape. Split screen is on: the picture fills the whole screen whatever is chosen here.
+H The picture's shape. Automatic is the screen's own; another leaves bars at the sides or above and below.
+H Co-op: two players, on this PC or online with a friend. Left or right goes to the other settings.
+H Players: each player's character and how he looks around. Left or right goes to the other settings.
+H Sound: HD sound. Left or right goes to the other settings.
+H Display: resolution, window, picture shape and frame rate. Left or right goes to the other settings.
+H Sharper textures, upscaled from your own game on this PC. Right turns them on (the first time they are made in the background).
+H Being made in the background: 20000 of 20000. The ones you see come first and show up as they are done.
+H Automatic: 2x up to 1080p, 4x above (1440p, 4K). 2x and 4x always use that set. Off shows the game's own textures.
+H Clearer sound: the voices and effects recorded at low rates get their treble back. Right turns it on (the first time it is made, in about a minute).
+H Being made in the background: 20000 of 20000 sounds. The ones made already play in HD.
+H Being made in the background. The sounds made already play in HD.
+H On: the treble of the low-rate sounds is made back and every sound is resampled smoothly. Off plays them as the console did.
+H Player 2's character. Blackmore's model could not be read from this copy of the game, so Torque is the only one.
+H Player 2's character: Torque, Blackmore in his red suit, or Chief. Only how Player 2 looks changes.
+H Player 2's character: Torque, or Blackmore in his red suit. Only how Player 2 looks changes, nothing else.
+H Player 1's up and down: Inverted turns the right stick round. It is the game's Invert Pitch Axis.
+H Player 2's up and down, your friend's own setting: Inverted turns his right stick round. His PC keeps a change made here.
+H Your up and down, Player 2: Inverted turns your right stick round. Your own setting: your PC keeps it.
+H Player 2's up and down: Inverted turns his right stick round. It only changes Player 2.
+H How fast Player 2 turns, as a share of the game's own look speed. Your friend's own setting: his PC keeps a change made here.
+H How fast you turn, Player 2, as a share of the game's own look speed. Your own setting: your PC keeps it.
+H How fast Player 2 turns, as a share of the game's own look speed. It only changes Player 2.
+# ---- too long on purpose
+x R This row is much too long for one line of the page and the check has to say so plainly
+x H One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five twenty-six twenty-seven twenty-eight.

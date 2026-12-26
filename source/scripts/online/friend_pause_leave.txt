@@ -1,0 +1,7 @@
+# The joined player of an online test game opens his own pause menu (START), moves in it, and leaves the game by
+# holding BACK while his pause is up. (times from the moment the host's level is on his screen)
+8 LS 1.5
+14 START 0.2
+17 DOWN
+18.5 DOWN
+22 BACK 2.6

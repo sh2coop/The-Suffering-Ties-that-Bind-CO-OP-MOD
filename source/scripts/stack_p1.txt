@@ -1,0 +1,8 @@
+# Player 1 for the stacked-views tests: walks, looks round, pauses for some seconds, goes on
+36 LS 2
+40 RSR 1.5
+44 LSL 1.5
+52 START
+58 START
+61 LS 2
+64 RSL 1.5

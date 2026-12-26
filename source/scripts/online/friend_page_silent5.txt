@@ -1,0 +1,17 @@
+# The joined player of an online test game opens his own pause menu and his settings page, changes his look, and
+# his line is cut for five seconds with the page up (the menu is Player 1's after two of them). When he is back he
+# presses right and B twice: the menu is not his any more, nothing may happen; then START, which either player's
+# closes the pause with.
+8 LS 1.5
+14 START 0.2
+16 DOWN
+17 DOWN
+18 DOWN
+19.5 A 0.2
+22 RIGHT
+25 !SILENT 5
+34 RIGHT
+36 B 0.2
+38 B 0.2
+52 START 0.2
+56 LS 1.5

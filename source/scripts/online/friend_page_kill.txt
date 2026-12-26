@@ -1,0 +1,10 @@
+# The joined player of an online test game opens his own pause menu, goes down to Co-op (Options, Archives, Co-op)
+# and opens his settings page, changes his look, and his game is gone without a word with the page up.
+8 LS 1.5
+14 START 0.2
+16 DOWN
+17 DOWN
+18 DOWN
+19.5 A 0.2
+22 RIGHT
+25 !KILL

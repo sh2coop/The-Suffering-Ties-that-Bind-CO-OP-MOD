@@ -1,0 +1,12 @@
+# The joined player of an online test game walks a little and has his window's picture taken at fixed times (what
+# he sees while the host is in his menus, at the main menu, loading). Times from the moment the host's level is on
+# his screen.
+8 LS 1.5
+12 RSR 1
+35 !MARK:f_35
+45 !MARK:f_45
+55 !MARK:f_55
+65 !MARK:f_65
+72 LS 1
+80 !MARK:f_80
+95 !MARK:f_95

@@ -1,0 +1,16 @@
+# Player 1 opens the Display and Co-op page from the pause menu (times from the moment the level is in play, with
+# S2_TEST_SCRIPT_FROM_LEVEL=1). Pause, down four to Options, A; down two to Display and Co-op, A: the page. Down to
+# the row that chooses the section. B three times: back to the game.
+5 START
+6.5 DOWN
+7.3 DOWN
+8.1 DOWN
+8.9 DOWN
+10 A
+13 DOWN
+14.5 DOWN
+16 A
+19 DOWN
+30 B
+32 B
+34 B

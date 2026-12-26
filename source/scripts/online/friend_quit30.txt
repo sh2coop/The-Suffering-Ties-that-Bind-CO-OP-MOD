@@ -1,0 +1,7 @@
+# The joined player of an online test game (times from the moment the host's level is on his screen): the test
+# takes his health away while he walks (S2_COOP_HURT2=<frame>,0 on the host), and he closes his game at 30 s, while
+# he is down. The host's log must have "coop: test: Player 2's health" before his leaving.
+8 LS 1.5
+20 !MARK:f_20
+28 !MARK:f_down
+30 !QUIT

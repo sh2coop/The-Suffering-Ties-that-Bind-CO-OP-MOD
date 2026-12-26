@@ -1,0 +1,12 @@
+# The joined player of an online test game (times from the moment the host's level is on his screen): at 25 s the
+# port his game plays through is dead from then on, both ways, while his PC's line is fine (what a router does to
+# a game whose conversation it has put on another outside port). His game must find the host's again by itself,
+# from a new port. He walks in circles the whole time; marks before and after.
+8 LS 80
+8 RSR 80
+20 !MARK:f_before
+25 !SPOIL
+27 !MARK:f_2s_after
+30 !MARK:f_5s_after
+40 !MARK:f_15s_after
+55 !MARK:f_30s_after

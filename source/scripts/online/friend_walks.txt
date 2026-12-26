@@ -1,0 +1,9 @@
+# The joined player of an online test game walks and looks round while the host is in his menus (times from the
+# moment the host's level is on this screen: S2_TEST_SCRIPT_FROM_LEVEL=1).
+10 LS 1.5
+14 RSR 1
+30 LS 1
+45 RSL 1
+60 LS 1
+75 RSR 1
+88 LS 1.5

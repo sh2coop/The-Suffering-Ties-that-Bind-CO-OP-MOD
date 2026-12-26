@@ -1,0 +1,8 @@
+# Split screen: Player 2 opens his pause menu, moves in it, and his controller is unplugged for five seconds (the
+# menu is Player 1's after one of them). Plugged in again he presses down (nothing may happen) and later START.
+14 START 0.2
+17 DOWN
+18.5 DOWN
+22 !UNPLUG 5
+30 DOWN
+52 START 0.2

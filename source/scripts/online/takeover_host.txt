@@ -1,0 +1,29 @@
+# Player 1 of an online test game takes Player 2's pause menu over (takeover_friend.txt opens it at 20 and leaves it
+# up). A tap of START at 24: the line that says how (three seconds), nothing else. START held from 30 for 2.6 s: the
+# bar fills, the menu is his ("P1 PAUSED", his entries back), and his START, still down, does not close it. He moves
+# in it, closes it with B, opens and closes a pause of his own. Then the friend is on his settings page (from 55)
+# and Player 1 takes that over too and leaves it with B. Times from the moment the level is in play.
+8 LS 1.5
+24 START 0.2
+25 !MARK:hint
+28.5 !MARK:hint_gone
+30 START 2.6
+31 !MARK:holding
+34 !MARK:taken
+36 DOWN
+37 !MARK:moved
+39 B 0.2
+41 !MARK:resumed
+44 START 0.2
+46 !MARK:own
+47 START 0.2
+49 !MARK:closed
+66 START 2.6
+70 !MARK:taken_page
+72 B 0.2
+74 !MARK:after_b1
+75 B 0.2
+77 !MARK:after_b2
+78 B 0.2
+80 !MARK:after_b3
+82 LS 1.5

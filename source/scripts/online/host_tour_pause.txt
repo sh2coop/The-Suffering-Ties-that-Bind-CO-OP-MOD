@@ -1,0 +1,62 @@
+# Player 1 of an online test game goes through his pause menu while the friend is in (times from the moment the
+# level is in play): every entry of the Options list is opened and left again (Load Settings and Save Settings
+# answer with a box that A closes), then, from a new pause, Archives and Co-op (the page), then back to the game.
+# A mark at every stop.
+8 LS 1.5
+20 START 0.2
+21.5 !MARK:h_pause
+22 DOWN
+23 DOWN
+24 DOWN
+25 DOWN
+26 A 0.2
+27.5 !MARK:h_options
+28 A 0.2
+30 !MARK:h_opt1
+31 B 0.2
+33 DOWN
+34 A 0.2
+36 !MARK:h_opt2
+37 B 0.2
+39 DOWN
+40 A 0.2
+42 !MARK:h_opt3
+43 B 0.2
+45 DOWN
+46 A 0.2
+48 !MARK:h_opt4
+49 B 0.2
+51 DOWN
+52 A 0.2
+54 !MARK:h_opt5
+55 A 0.2
+57 DOWN
+58 A 0.2
+60 !MARK:h_opt6
+61 A 0.2
+62.5 !MARK:h_opt6b
+63.5 A 0.2
+65 !MARK:h_opt6c
+66 B 0.2
+68 B 0.2
+70 B 0.2
+71.5 !MARK:h_after_options
+73 START 0.2
+74.5 !MARK:h_pause2
+75 DOWN
+76 DOWN
+77 DOWN
+78 DOWN
+79 DOWN
+80 A 0.2
+82 !MARK:h_archives
+83 B 0.2
+85 DOWN
+86 DOWN
+87 A 0.2
+89 !MARK:h_coop_page
+90 B 0.2
+92 B 0.2
+93.5 !MARK:h_resumed
+94 LS 1.5
+98 RSR 1

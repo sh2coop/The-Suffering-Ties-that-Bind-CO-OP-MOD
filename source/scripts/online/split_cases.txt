@@ -1,0 +1,5 @@
+# Split screen and one player as before, on the build that has online play (tools\matrix.ps1): random play of both
+# players, a level's exit and a pause with two players, random play alone.
+walk | 03_Streets_South\03a_Streets | 130 | scripts\monkey_p1.txt | scripts\monkey_p2.txt | S2_COOP=1 |
+exit | 03_Streets_South\03a_Streets | 120 | scripts\online\host_long.txt | scripts\online\friend_long.txt | S2_COOP=1;S2_TEST_SCRIPT_FROM_LEVEL=1;S2_COOP_EXIT=1500 |
+solo | 03_Streets_South\03a_Streets | 110 | scripts\monkey_p1.txt | | S2_TEST_NOTHING=1 |

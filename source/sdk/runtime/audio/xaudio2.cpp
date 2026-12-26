@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <xaudio2.h>
 
+#include <algorithm>
 #include <thread>
 #include <vector>
 
@@ -73,6 +74,7 @@ void StartOutput(std::function<void(float*, uint32_t)> render) {
             if (n && n % 1000 == 0) LOGI("audio: %u blocks of 10 ms mixed so far", n);
             float* b = &bufs[(n % kSlots) * kFrames * 2];
             render(b, kFrames);
+            if (g_closing.load(std::memory_order_relaxed)) std::fill(b, b + kFrames * 2, 0.0f);  // [local change]
             if (g_tap) g_tap(b, kFrames);
             XAUDIO2_BUFFER xb{};
             xb.AudioBytes = kFrames * 8;

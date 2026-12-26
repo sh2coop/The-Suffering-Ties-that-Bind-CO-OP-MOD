@@ -1,0 +1,17 @@
+# The joined player of an online test game: see both_start_host.txt (times from the moment the host's level is on
+# his screen: S2_TEST_SCRIPT_FROM_LEVEL=1).
+8 LS 1.5
+14 START 0.2
+18 START 0.2
+22 START 0.2
+23 START 0.2
+29 START 0.2
+31 START 0.2
+40 START 0.2
+41.5 DOWN
+45 START 0.2
+50 LS 1.5
+54 RSL 1
+58 START 2
+63 START 0.2
+66 LS 1.5

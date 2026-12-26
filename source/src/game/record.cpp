@@ -37,10 +37,14 @@
 
 #include "app/app.h"
 #include "core/log.h"
+#include "gpu/backend.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION  // (built here: detail.cpp uses its deflate too)
 #define STBI_WRITE_NO_STDIO
 #include "third_party/stb_image_write.h"
 
+namespace game_pad {
+double ScriptLost();  // pad.cpp (tests): how far the scripts' clock is behind the session's
+}
 namespace game_detail {  // detail.cpp
 bool On();
 std::string PicturesDir();
@@ -288,9 +292,15 @@ void Pictures() {
                     list.push_back(std::atof(e));
                 return list;
             }();
-            double t = logx::Seconds();
+            // S2_TEST_MARK_TRACE=1: each of these marks also asks the runtime for the 2D draws of the next two frames
+            // (xdk/d3d8.cpp Trace2D): what the picture of the mark is made of
+            static const bool trace = std::getenv("S2_TEST_MARK_TRACE") != nullptr;
+            double t = logx::Seconds() - game_pad::ScriptLost();  // (the scripts' clock: pad.cpp)
             for (double& s : at)
-                if (s > 0 && t >= s) marks.push_back("a test asked at " + std::to_string(int(s)) + " s"), s = 0;
+                if (s > 0 && t >= s) {
+                    marks.push_back("a test asked at " + std::to_string(int(s)) + " s"), s = 0;
+                    if (trace) gpu::g_trace_2d = 2;
+                }
         }
         {
             std::lock_guard l(g_mark_lock);

@@ -1,0 +1,19 @@
+# The joining copy of a pair test, at its own main menu (times from its start; -Join "" -JoinCode ""): left twice
+# to Co-op, A opens the page at the Co-op row; right twice: Online (it hosts too and gets a code of its own); down
+# twice: the Join row; A opens the code entry. The host's code is typed on the keyboard and Enter joins (S2_KEYS,
+# see tools\menurun.sh). It is then in the host's game (the host's menu, or Player 2 in its level). BACK held leaves;
+# back at its own page: up to the Invite code row, down to the Address row.
+28 LEFT
+29.2 LEFT
+31 A
+34 RIGHT
+35.5 RIGHT
+38 DOWN
+40 DOWN
+41.5 A
+66 LS 2
+70 RSR 1.5
+76 BACK 2.6
+82 UP
+84 DOWN
+85 DOWN

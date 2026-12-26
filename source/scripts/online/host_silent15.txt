@@ -1,0 +1,9 @@
+# Player 1 of an online test game: his PC's line is cut both ways for fifteen seconds (longer than the ten the
+# friend's place is kept), then it is whole again. He walks before and after.
+5 LS 1.5
+20 !SILENT 15
+27 !MARK:h_cut7
+33 !MARK:h_cut13
+40 LS 1.5
+44 RSR 1
+50 !MARK:h_back

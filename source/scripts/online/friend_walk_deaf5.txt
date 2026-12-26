@@ -1,0 +1,4 @@
+# The joined player of an online test game walks with his stick held forward; for five seconds nothing reaches his
+# PC (his controller still gets out), then the line is whole again and he walks on.
+8 LS 40
+14 !DEAF 5

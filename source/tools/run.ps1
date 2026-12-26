@@ -24,7 +24,8 @@ param(
     [int]$Width = 1280,
     [int]$Height = 720,
     [switch]$DumpTextures,  # each texture the game uses, once, into textures/dumps beside the exe
-    [string]$More = ""      # more lines for this run's settings.toml: "invert_pitch = 1;coop = 1"
+    [string]$More = "",     # more lines for this run's settings.toml: "invert_pitch = 1;coop = 1"
+    [double]$Quit = 0       # at this second the game is asked to end as closing its window does (the cmd file's QUIT)
 )
 $proj = Split-Path -Parent $PSScriptRoot
 $rel = Join-Path $proj "out\build\release"
@@ -33,11 +34,12 @@ $rel = Join-Path $proj "out\build\release"
 $pidFile = Join-Path $rel "test.pid"
 $mine = if (Test-Path $pidFile) { [int](Get-Content $pidFile) } else { 0 }
 $hunt = Join-Path $proj "out\hunt"   # tools\huntpar.ps1: hidden test games from a copy of their own, left alone here
+$pairs = Join-Path $proj "out\pair"  # tools\pair.ps1: the same (out\pair, out\pair1, ...: an online test's two copies)
 foreach ($g in Get-Process Suffering2 -ErrorAction SilentlyContinue) {
     $path = try { $g.Path } catch { "" }
     if (-not $path -and $g.Threads.Count -eq 0) { continue }   # what is left of a game's crash reporter that has ended: not a game
     if ($g.Id -eq $mine) { Stop-Process -Id $g.Id -Force }
-    elseif ($path -and $path.StartsWith($hunt, [StringComparison]::OrdinalIgnoreCase)) { }
+    elseif ($path -and ($path.StartsWith($hunt, [StringComparison]::OrdinalIgnoreCase) -or $path.StartsWith($pairs, [StringComparison]::OrdinalIgnoreCase))) { }
     else { "The game is running and no test started it (process $($g.Id)): no test run."; exit 3 }
 }
 Start-Sleep -Milliseconds 500
@@ -97,9 +99,11 @@ $start = Get-Date
 $list = @($Captures -split "," | Where-Object { $_ -ne "" } | ForEach-Object { [double]$_ })
 if ($Every -gt 0) { for ($t = [Math]::Max($From, $Every); $t -lt $Seconds - 0.5; $t += $Every) { $list += $t } }
 $todo = @($list | Sort-Object)
+$quitAsked = $false
 while (((Get-Date) - $start).TotalSeconds -lt $Seconds) {
     if ($p.HasExited) { "game exited after {0:N1} s, code {1}" -f ((Get-Date) - $start).TotalSeconds, $p.ExitCode; break }
     $t = ((Get-Date) - $start).TotalSeconds
+    if ($Quit -gt 0 -and -not $quitAsked -and $t -ge $Quit) { $quitAsked = $true; Send-Cmd "QUIT"; "the game is asked to end at {0:N1} s" -f $t }
     if ($todo.Count -gt 0 -and $t -ge $todo[0]) {
         Send-Cmd "CAPTURE"
         if ($todo.Count -gt 1) { $todo = $todo[1..($todo.Count - 1)] } else { $todo = @() }

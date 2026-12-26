@@ -1,0 +1,9 @@
+# Player 1 of an online test game opens his pause menu 10 s after the level is in play and leaves it up: the friend
+# joins meanwhile (-JoinAfter 30). He closes it at 42 and walks. (A START in a level's first seconds opens nothing.)
+10 START 0.2
+12 !MARK:h_paused
+34 !MARK:h_friend_came_in_pause
+42 START 0.2
+44 !MARK:h_resumed
+46 LS 1.5
+50 RSR 1

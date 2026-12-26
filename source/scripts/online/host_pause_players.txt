@@ -1,0 +1,27 @@
+# Player 1 of an online test game changes the friend's own setting in his pause menu while the friend is in
+# (tools\pair.ps1; times from the moment the level is in play). Pause, down four to Options, A; down two to
+# Display and Co-op, A: the page, at its brightness. Down to the row that chooses the section, right twice: the
+# Player settings. Down four: Player 2's up and down. Right: Inverted, and the friend's PC keeps that in its own
+# settings file. Right again later: Normal. B three times: back to the game.
+20 START
+21.5 DOWN
+22.3 DOWN
+23.1 DOWN
+23.9 DOWN
+25 A
+28 DOWN
+29.5 DOWN
+31 A
+34 DOWN
+36 RIGHT
+37.5 RIGHT
+39 DOWN
+40 DOWN
+41 DOWN
+42 DOWN
+44 RIGHT
+52 RIGHT
+56 B
+58 B
+60 B
+63 LS 1.5

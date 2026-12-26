@@ -1,0 +1,6 @@
+# Player 1 of an online test game minimises his window at 20 s and shows it again at 35; the friend plays on.
+8 LS 1.5
+20 !MINIMIZE
+35 !RESTORE
+40 LS 1.5
+44 !MARK:h_restored

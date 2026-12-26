@@ -1,0 +1,18 @@
+# The joined player of an online test game opens his pause menu at 20 and leaves it up (takeover_host.txt: Player 1
+# takes it over). His presses after that, in a menu that is Player 1's now, must change nothing (DOWN at 35.5, START
+# at 38). From 55: his pause again, Options, his settings page, where he stays. Times from the moment the host's
+# level is on his screen (about a second before the host's own clock).
+8 LS 1.5
+20 START 0.2
+22 !MARK:f_my_pause
+35.5 DOWN
+38 START 0.2
+40 !MARK:f_after_takeover
+55 START 0.2
+57 DOWN
+58 A 0.2
+60.5 A 0.2
+62.5 DOWN
+64 !MARK:f_my_page
+73 !MARK:f_page_taken
+84 LS 1.5

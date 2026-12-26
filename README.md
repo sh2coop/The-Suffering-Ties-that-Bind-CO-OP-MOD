@@ -1,4 +1,4 @@
-# The Suffering: Ties That Bind - PC port with split-screen co-op
+# The Suffering: Ties That Bind - PC port with co-op (split screen and online)
 
 ## [⬇ Download the PC port builder + co-op mod (you need your own Xbox ISO)](https://github.com/sh2coop/The-Suffering-Ties-that-Bind-CO-OP-MOD/archive/refs/heads/main.zip)
 
@@ -7,8 +7,8 @@ The green **Code** button, then "Download ZIP", gives the same thing.
 **This is not the game.** It is the tool that turns your own Xbox disc image of *The Suffering: Ties That Bind* into a
 PC version with the co-op mod, on your PC. No game data is in here, and every player needs his own Xbox image.
 
-An unofficial native PC port of the original Xbox version of *The Suffering: Ties That Bind*, with split-screen
-co-op for two players on one PC. It is made with the [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) tool:
+An unofficial native PC port of the original Xbox version of *The Suffering: Ties That Bind*, with co-op for two
+players: split screen on one PC, or online, each player on his own PC. It is made with the [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) tool:
 the game's own code is translated for the PC, on your PC, from your own copy of the game.
 
 > [!NOTE]
@@ -74,11 +74,63 @@ menu is Player 1's, the other one is Player 2's.
   ahead to Player 2 past a place where a scene should begin, he walks back to it to set it off.)
 - On the truck ride (chapter 10) Player 1 has the truck's gun and Player 2 rides in the cab: his half looks out
   from the passenger's seat, and his right stick turns it between the driver and the side window.
-- Either player can pause; the pause menu says who did, and that player uses it.
+- Either player can pause; the pause menu says who did, and that player uses it. The other player's START does
+  nothing in it. A pause menu Player 2 has left up (he walked away, or his connection dropped) is Player 1's
+  after he holds START for two seconds.
 - The game's own difficulty: enemies are as tough as with one player, and the players cannot hurt each other.
 - In co-op Player 1 has 25% more health and takes 15% less damage. Player 2 has the game's own health.
 
-There is no online play: it was tried and taken out again, split screen is the co-op of this port.
+## Co-op (online)
+
+Two players over the internet, each on his own PC with his own screen. One PC hosts: the game runs there, with the
+host's save. The friend's PC shows his own view, full screen, and sends his controller. The two games connect
+directly to each other: there is nothing to install, no port to forward on a router, and no virtual network
+(Hamachi, Radmin, ZeroTier, Tailscale) is needed.
+
+- Both players need the game on their own PC, built from their own disc image, and the same version of it
+  (`Update` in the game's folder brings it up to date).
+- **To host:** set **Co-op** to **Online** (main menu, or pause, then **Co-op**). The page shows an **Invite code**
+  such as `WOLF-4271`; A copies it. Tell your friend the code and just play: he comes in as Player 2 as soon as a
+  level is in play.
+- **To join:** set **Co-op** to **Online**, go to **Join**, press A, enter the code (a keyboard types it, Ctrl+V
+  pastes it) and press A again. Joining takes two or three seconds, or up to about twenty when the host has been
+  playing alone for more than half an hour.
+- The first time, Windows Firewall asks whether the game may use the network: click **Allow**, on both PCs.
+- The friend sets his own resolution, window mode and frame rate in his own **Options** before he joins: while he
+  is in a friend's game his own game's menus are out of reach, and his pause menu is the host's game's.
+- The friend plays as Player 2 with everything from split screen above: his own health, rage and ammunition, his
+  own creature form, the teleport, the pickups. Player 1 opens doors, sets off scenes and saves. He sees the
+  host's scenes, loading screens and pause menu. His look, look speed, character and volume are his own PC's
+  Player 2 settings; he changes them in his own pause menu (**Co-op**), and his PC remembers them.
+- To leave a friend's game, hold BACK (keyboard: Backspace) for two seconds. A friend who closed his game comes
+  back with the same code.
+- If the connection drops, the two games look for each other again by themselves. A line that only stalls
+  carries on where it was. When a router or a provider changes an address or a port in the middle of a game, the
+  friend's game calls the host's again by itself and he is back as Player 2 after two or three seconds. While
+  nothing reaches the host from him, his character stands still; after ten seconds the host's game goes on
+  alone, and his own game joins again by itself as soon as it can. After 45 seconds without the host his game
+  says that the connection was lost.
+- The invite code is new each time the game starts to host: when it is started, and after you have been in a
+  friend's game. Only a game that shows the code is let in.
+- Each player picks his own resolution and frame rate. The friend's picture is sent as video, as large as his
+  window and as many pictures a second as his own **Frame rate** setting asks for (60, 120, his monitor's rate),
+  while both PCs and the line keep up; sixty a second otherwise. The host's own setting can stay lower: his game
+  draws as many frames as the friend needs (with *VSync* on, no more than the host's monitor shows). At
+  1280 x 720 or 1920 x 1080 and sixty a second the host needs about 10 megabits a second of upload for it, up to
+  16 in busy moments, and the friend as much download. On a line that loses pictures the game makes the picture
+  softer by itself rather than let it stutter.
+- **If joining does not work:** a few pairs of internet connections cannot reach each other directly: one of the
+  two is behind a router or provider that picks another port at random for every destination, and the other one's
+  router lets in only the port it has called itself, as many do; or two homes share one address of the same
+  provider; or a network lets no UDP through, as some schools, offices and phone hotspots do. The game says so after
+  half a minute; nothing is relayed through a server. A VPN on either PC is a common cause: switch it off and try
+  again.
+- On one home network (two PCs on the same router) the code works too; **Address** joins by the other PC's
+  address without a code.
+
+The game asks a small meeting point on the internet for the invite code, and the friend's game looks the code up
+there to find the host; public address servers (Google's and Cloudflare's) tell each game its own internet
+address. Only the two addresses and the code pass through them; the game itself goes straight from PC to PC.
 
 ## HD textures and HD sound (optional)
 

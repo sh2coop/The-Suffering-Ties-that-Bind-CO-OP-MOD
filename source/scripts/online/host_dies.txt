@@ -1,0 +1,46 @@
+# Player 1 of an online test game who is killed by the test (S2_COOP_KILL=1200: twenty seconds into the level):
+# he walks, takes the death screen's offer to load the checkpoint with A, and walks again (times from the
+# moment the level is in play)
+6 LS 2
+12 RSR 1.5
+27 A 0.15
+29 A 0.15
+31 A 0.15
+33 A 0.15
+35 A 0.15
+60 LS 1.5
+63 RSL 1.2
+68 LS 1.5
+71 RSL 1.2
+76 LS 1.5
+79 RSL 1.2
+84 LS 1.5
+87 RSL 1.2
+92 LS 1.5
+95 RSL 1.2
+100 LS 1.5
+103 RSL 1.2
+108 LS 1.5
+111 RSL 1.2
+116 LS 1.5
+119 RSL 1.2
+124 LS 1.5
+127 RSL 1.2
+132 LS 1.5
+135 RSL 1.2
+140 LS 1.5
+143 RSL 1.2
+148 LS 1.5
+151 RSL 1.2
+156 LS 1.5
+159 RSL 1.2
+164 LS 1.5
+167 RSL 1.2
+172 LS 1.5
+175 RSL 1.2
+180 LS 1.5
+183 RSL 1.2
+188 LS 1.5
+191 RSL 1.2
+196 LS 1.5
+199 RSL 1.2

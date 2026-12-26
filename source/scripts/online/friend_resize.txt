@@ -1,0 +1,15 @@
+# The joined player of an online test game (times from the moment the host's level is on his screen): he
+# drags his window to other sizes while he plays; the host's game follows with the size of his picture.
+8 LS 1.5
+18 !WINDOW:1920x1080
+20 LS 1.5
+24 !MARK:f_1080
+30 !WINDOW:800x600
+32 LS 1.5
+36 !MARK:f_600
+42 !WINDOW:2560x1080
+44 LS 1.5
+48 !MARK:f_wide
+54 !WINDOW:1280x720
+56 LS 1.5
+60 !MARK:f_720

@@ -1,0 +1,7 @@
+# The joined player of an online test game opens his own pause menu, and from then on nothing gets out of his PC
+# (he still gets the host's pictures until the host gives him up).
+8 LS 1.5
+14 START 0.2
+17 DOWN
+18.5 DOWN
+22 !MUTE

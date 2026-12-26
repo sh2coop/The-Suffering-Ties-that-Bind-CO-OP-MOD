@@ -1,0 +1,5 @@
+# The joined player of an online test game (times from the moment the host's level is on his screen): he walks,
+# and at 20 s he closes his game as a player does (its window's X): it says goodbye.
+8 LS 1.5
+12 RSR 1
+20 !QUIT

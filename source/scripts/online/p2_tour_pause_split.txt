@@ -1,0 +1,41 @@
+# Split screen: Player 2 goes through his own pause menu, as the joined player does in friend_tour_pause.txt
+# (see there), without the Volume row: his page has none in split screen. Times from the level's start.
+10 LS 1.5
+14 START 0.2
+15.5 !MARK:f_pause
+16 DOWN
+17 A 0.2
+18.5 !MARK:f_options
+19 A 0.2
+20.5 !MARK:f_page
+21 RIGHT
+22.5 !MARK:f_character
+23 DOWN
+24 RIGHT
+25.5 !MARK:f_look
+26 DOWN
+27 LEFT
+28 LEFT
+29.5 !MARK:f_speed
+35 B 0.2
+36.5 !MARK:f_back_in_options
+37 B 0.2
+38.5 !MARK:f_back_at_pause
+39 DOWN
+40 A 0.2
+41.5 !MARK:f_archives
+42 B 0.2
+43.5 !MARK:f_after_archives
+44 DOWN
+45 A 0.2
+46.5 !MARK:f_coop_again
+47 DOWN
+48 RIGHT
+49.5 !MARK:f_look_again
+50 B 0.2
+51.5 !MARK:f_left_page
+52 START 0.2
+53.5 !MARK:f_resumed
+54 LS 1.5
+57 RS 0.6
+59 RSD 0.6
